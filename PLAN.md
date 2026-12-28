@@ -1,6 +1,6 @@
 # SSH Config Editor: implementation plan
 
-Status: M0 (project setup) and M1 (lossless document) done on 2026-12-28. Next: M2.
+Status: M0 (project setup), M1 (lossless document) and M2 (safe files) done on 2026-12-28. Next: M3.
 
 ## 1. Goal
 
@@ -138,16 +138,18 @@ OpenSSH uses the first value it finds for most options. So:
 
 ## 5. Rust backend
 
-| Command                          | Purpose                                                                      |
-| -------------------------------- | ---------------------------------------------------------------------------- |
-| `open_config`                    | Return text, file id and content hash for the main config                    |
-| `open_include`                   | Same, for a file reached through `Include`                                   |
-| `save_config`                    | Take file id, new text and the hash from opening; refuse if the file changed |
-| `list_backups`, `restore_backup` | Manage backups                                                               |
-| `check_host`                     | Run `ssh -G` on the unsaved text                                             |
-| `pick_identity_file`             | Native file picker; returns a path and never reads the key                   |
+| Command                       | Purpose                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------- |
+| `open_config`                 | Return text, file id and content hash for the main config                    |
+| `open_include`                | Same, for a file reached through `Include`                                   |
+| `save_config`                 | Take file id, new text and the hash from opening; refuse if the file changed |
+| `list_backups`, `read_backup` | List backups and return the text of one; restoring it is an ordinary save    |
+| `check_host`                  | Run `ssh -G` on the unsaved text                                             |
+| `pick_identity_file`          | Native file picker; returns a path and never reads the key                   |
 
-The interface passes file ids, not paths, so the web view cannot ask for arbitrary files.
+The interface passes file ids, not paths, so the web view cannot ask for arbitrary files. It calls these through `src/lib/tauri.ts`.
+
+Opening, saving and backups are implemented in `src-tauri/src/store`. Development builds open the file in `SSH_CONFIG_EDITOR_PATH` when that is set; release builds ignore it.
 
 ### Save sequence
 
@@ -155,8 +157,10 @@ The interface passes file ids, not paths, so the web view cannot ask for arbitra
 2. Compare the current hash with the one from opening. If different, return a conflict.
 3. Write a backup.
 4. Write a temporary file in the same folder and flush it to disk.
-5. Replace the original in one step, keeping its permissions: file mode on macOS and Linux, access list on Windows (`ReplaceFileW`).
+5. Compare the content once more, then replace the original in one step, keeping its permissions: owner and mode on macOS and Linux, access list on Windows (`ReplaceFileW`). On Windows, retry for half a second if another program holds the file.
 6. Return the new hash.
+
+Saving unchanged text does nothing. Read-only files and files that are not UTF-8 are refused.
 
 If any step fails, the original stays untouched and the interface keeps the unsaved edits.
 
@@ -165,7 +169,7 @@ New files get mode `0600` and a new `.ssh` folder `0700`. On Windows they inheri
 ### Backups
 
 - Stored in the app's data folder, not `.ssh`, so a wide `Include` pattern cannot load them.
-- Keep the first backup of each file permanently, plus the latest 20.
+- Keep the first backup of each file permanently, plus the latest 20. Do not add one that equals the latest, so retrying a failed save cannot push out older ones.
 - Restoring goes through the same diff and save sequence.
 
 ### Checking with `ssh -G`
