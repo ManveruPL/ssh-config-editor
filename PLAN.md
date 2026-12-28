@@ -1,6 +1,6 @@
 # SSH Config Editor: implementation plan
 
-Status: M0 to M5 done on 2026-12-28. The app edits hosts in the main config and in included files. Next: M6.
+Status: M0 to M6 done on 2026-12-28, except trying the Linux and macOS installers by hand and registering the Windows runner. Until then, GitHub's machines build all installers.
 
 ## 1. Goal
 
@@ -280,8 +280,9 @@ Done when: editing a host in an included file changes only that file.
 ### M6: Release
 
 - Installers: NSIS for Windows, DMG for macOS, AppImage and deb for Linux.
-- Icons, README, licence and changelog.
-- Code signing if wanted. Unsigned builds trigger security warnings on Windows and macOS.
+- Icons, README and changelog. No licence while the project is private.
+- No code signing for the first release, so Windows and macOS show a warning. macOS builds are signed ad hoc, which Apple processors require.
+- `src-tauri/Cargo.toml` holds the only version number.
 
 Done when: a tag produces a draft release, and each installer has been tried on its own system.
 
@@ -315,70 +316,19 @@ The runner is installed directly on the machine as a service, with Node, pnpm, R
 
 Both modes run the same checks. If a fast build behaves oddly, run a clean one.
 
-### Workflow outline
+### Workflow
 
-```yaml
-name: build
-on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      mode:
-        type: choice
-        options: [fast, clean]
-        default: fast
-
-permissions:
-  contents: read
-
-env:
-  CLEAN: ${{ github.ref_type == 'tag' || inputs.mode == 'clean' }}
-  CARGO_INCREMENTAL: "1"
-
-jobs:
-  build:
-    # Never run code from forks on our own machines.
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows, linux, macos]
-    runs-on: [self-hosted, "${{ matrix.os }}"]
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@<pinned commit>
-        with:
-          clean: ${{ env.CLEAN }} # false keeps node_modules and target
-          persist-credentials: false
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - name: Fast build
-        if: env.CLEAN != 'true'
-        run: pnpm tauri build --no-bundle
-      - name: Clean build with installers
-        if: env.CLEAN == 'true'
-        run: pnpm tauri build
-      # Clean mode: upload installers. Tags: a separate job with
-      # contents: write creates the draft release.
-```
+See `.github/workflows/build.yml`, and `docs/releasing.md` for setup and releases. Actions are pinned to commits. Pushes only use the own Windows runner, once the variable `WINDOWS_RUNNER` is set. Clean mode also builds Linux and macOS installers on GitHub's machines, and a tag collects all installers in a draft release.
 
 ### Runner machines
 
-| System  | Suggested host                                                                     |
-| ------- | ---------------------------------------------------------------------------------- |
-| Windows | This PC; Git Bash is required for `shell: bash`                                    |
-| Linux   | A permanent WSL2 distribution on this PC, or a Linux server                        |
-| macOS   | A Mac is required. Without one, use a GitHub-hosted macOS runner for that job only |
+| System  | Suggested host                                                         |
+| ------- | ---------------------------------------------------------------------- |
+| Windows | This PC; Git Bash is required for `shell: bash`                        |
+| Linux   | GitHub-hosted for now; a WSL2 distribution on this PC could replace it |
+| macOS   | GitHub-hosted, as no Mac is available                                  |
 
-Start with Windows and add the others to the matrix as runners become available. A job whose runner does not exist waits in the queue.
+A job whose runner does not exist waits in the queue.
 
 ### Runner security
 
@@ -409,11 +359,9 @@ Tests always use temporary folders and never the real `~/.ssh`.
 | Git for Windows and Windows OpenSSH both installed | Show which `ssh` is used and allow choosing another                     |
 | Old files left in fast builds                      | Releases always use a clean build                                       |
 
-## 11. Open questions
+## 11. Decided questions
 
-1. Is a Mac available as a runner? Assumed no, so macOS would use a GitHub-hosted runner.
-2. Private or public repository? Assumed private.
-3. Is code signing wanted for the first release? Assumed no.
-4. App name? Working name: SSH Config Editor.
-
-None of these block M0 to M3.
+1. No Mac is available, so macOS uses a GitHub-hosted runner.
+2. The repository stays private for now, without a licence.
+3. No code signing for the first release.
+4. The name is SSH Config Editor.
