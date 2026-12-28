@@ -4,7 +4,7 @@ use serde::Serialize;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Sent to the interface as `{ kind: "conflict" }` and so on.
+/// Every way a command can fail. Sent to the interface as `{ kind: "conflict" }` and so on.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Error {
@@ -17,6 +17,10 @@ pub enum Error {
     BrokenLink,
     UnknownFile,
     UnknownBackup,
+    /// Not something `ssh` accepts as a host name.
+    InvalidHost,
+    SshMissing,
+    TimedOut,
     Io {
         message: String,
     },

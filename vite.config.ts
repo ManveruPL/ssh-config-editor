@@ -13,7 +13,8 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**"] },
   },
   test: {
-    environment: "jsdom",
+    // Tests that render something ask for jsdom in their first line.
+    environment: "node",
     include: ["{src,tests}/**/*.test.{ts,tsx}"],
   },
 });

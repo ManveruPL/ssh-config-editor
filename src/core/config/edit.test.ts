@@ -10,8 +10,10 @@ import {
   moveBlock,
   removeOption,
   renameHost,
+  replaceEditorText,
   replaceText,
   setOption,
+  toEditorText,
 } from "./edit";
 
 const lineId = (document: ConfigDocument, text: string) =>
@@ -196,5 +198,36 @@ describe("replaceText", () => {
     expect(stringifyConfig(longer)).toBe(text);
     expect(longer.blocks[1]?.id).toBe(document.blocks[1]?.id);
     expect(longer.blocks[3]?.id).toBe(document.blocks[3]?.id);
+  });
+});
+
+describe("replaceEditorText", () => {
+  const MIXED = "\ufeffHost a\r\n  User u\n  Port 1\r\nHost b\r\r\n  User v";
+  const change = (find: string, insert: string) => {
+    const document = parseConfig(MIXED);
+    const text = toEditorText(document).replace(find, insert);
+    return stringifyConfig(replaceEditorText(document, text));
+  };
+
+  test("keeps every line ending when nothing changes", () => {
+    expect(change("", "")).toBe(MIXED);
+  });
+
+  test("keeps the ending of a changed line and of all others", () => {
+    expect(change("User u", "User x")).toBe(MIXED.replace("User u", "User x"));
+    expect(change("Port 1", "Port 2")).toBe(MIXED.replace("Port 1", "Port 2"));
+  });
+
+  test("gives new and pasted lines the main ending", () => {
+    expect(change("  Port 1\n", "  Port 1\r\n  Tag t\n")).toBe(
+      MIXED.replace("  Port 1\r\n", "  Port 1\r\n  Tag t\r\n"),
+    );
+  });
+
+  test("adds and removes the final newline", () => {
+    expect(change("User v", "User v\n")).toBe(`${MIXED}\r\n`);
+    const document = parseConfig("Host a\r\n");
+    expect(stringifyConfig(replaceEditorText(document, "Host a"))).toBe("Host a");
+    expect(stringifyConfig(replaceEditorText(document, ""))).toBe("");
   });
 });

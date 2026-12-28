@@ -93,6 +93,17 @@ fn refuses_to_overwrite_an_outside_change() {
 }
 
 #[test]
+fn reports_the_hash_on_disk() {
+    let mut setup = Setup::with_config("Host a\n");
+    let opened = setup.store.open(&setup.config()).unwrap();
+    assert_eq!(setup.store.current_hash(&opened.file_id).unwrap(), opened.hash);
+    fs::write(setup.config(), "Host b\n").unwrap();
+    assert_ne!(setup.store.current_hash(&opened.file_id).unwrap(), opened.hash);
+    fs::remove_file(setup.config()).unwrap();
+    assert_eq!(setup.store.current_hash(&opened.file_id).unwrap(), None);
+}
+
+#[test]
 fn refuses_to_overwrite_a_file_that_appeared() {
     let mut setup = Setup::new();
     let opened = setup.store.open(&setup.config()).unwrap();

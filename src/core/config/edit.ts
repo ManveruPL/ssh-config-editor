@@ -133,29 +133,68 @@ export function renameHost(
   return setOption(document, blockId, formatPatterns(patterns));
 }
 
-/** Applies text from the raw editor. Lines that did not change keep their ids. */
+/** Takes over a whole new text, such as a backup. Lines that did not change keep their ids. */
 export function replaceText(document: ConfigDocument, text: string): ConfigDocument {
   const parsed = parseConfig(text);
-  const before = document.lines;
-  const after = parsed.lines;
-  const shortest = Math.min(before.length, after.length);
+  return createDocument(parsed.bom, matchLines(document.lines, parsed.lines, isSameLine));
+}
 
+/** The text for an editor that only knows "\n". Undo that with `replaceEditorText`. */
+export function toEditorText(document: ConfigDocument): string {
+  return document.lines.map((line) => line.raw + (line.eol && "\n")).join("");
+}
+
+/** Takes over an edited `toEditorText`, keeping the line endings and byte order mark. */
+export function replaceEditorText(document: ConfigDocument, text: string): ConfigDocument {
+  const eol = mainEol(document);
+  const texts = text.split("\n");
+  const hasFinalNewline = texts.at(-1) === "";
+  if (hasFinalNewline) texts.pop();
+  const edited = texts.map((raw) => createLine(raw, eol));
+
+  const old = new Map(document.lines.map((line) => [line.id, line]));
+  const lines = matchLines(document.lines, edited, isSameText).map((line, index) => {
+    const before = old.get(line.id);
+    const isLast = index === edited.length - 1;
+    const lineEol = isLast && !hasFinalNewline ? "" : before?.eol || eol;
+    // Text pasted from Windows programs brings carriage returns along.
+    const raw = line === before ? line.raw : line.raw.replace(/\r+$/, "");
+    if (raw === line.raw && lineEol === line.eol) return line;
+    return { ...createLine(raw, lineEol), id: line.id };
+  });
+  return createDocument(document.bom, lines);
+}
+
+function isSameText(a: Line, b: Line): boolean {
+  return a.raw === b.raw;
+}
+
+function isSameLine(a: Line, b: Line): boolean {
+  return a.raw === b.raw && a.eol === b.eol;
+}
+
+/** Gives new lines the identity of the old ones they match, going by the unchanged start and end. */
+function matchLines(
+  before: readonly Line[],
+  after: readonly Line[],
+  isSame: (before: Line, after: Line) => boolean,
+): Line[] {
+  const shortest = Math.min(before.length, after.length);
+  const same = (index: number) => {
+    const [a, b] = [before.at(index), after.at(index)];
+    return a !== undefined && b !== undefined && isSame(a, b);
+  };
   let head = 0;
-  while (head < shortest && sameText(before[head], after[head])) head++;
+  while (head < shortest && same(head)) head++;
   let tail = 0;
-  while (tail < shortest - head && sameText(before.at(-1 - tail), after.at(-1 - tail))) tail++;
+  while (tail < shortest - head && same(-1 - tail)) tail++;
 
   const sameCount = before.length === after.length;
   const changed = after.slice(head, after.length - tail).map((line, offset) => {
     const old = sameCount ? before[head + offset] : undefined;
     return old ? { ...line, id: old.id } : line;
   });
-  const unchangedTail = before.slice(before.length - tail);
-  return createDocument(parsed.bom, [...before.slice(0, head), ...changed, ...unchangedTail]);
-}
-
-function sameText(a: Line | undefined, b: Line | undefined): boolean {
-  return a?.raw === b?.raw && a?.eol === b?.eol;
+  return [...before.slice(0, head), ...changed, ...before.slice(before.length - tail)];
 }
 
 function findBlock(document: ConfigDocument, id: string): Block {

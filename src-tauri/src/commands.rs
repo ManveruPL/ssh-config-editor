@@ -3,8 +3,11 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, Window};
+use tauri_plugin_dialog::DialogExt;
 
+use crate::check::{self, Check};
+use crate::key_files;
 use crate::store::{Backup, Error, OpenedFile, Result, Store};
 
 /// The lock also keeps two saves from overlapping.
@@ -47,12 +50,52 @@ pub fn read_backup(
     store.lock().read_backup(&file_id, &backup_id)
 }
 
+#[tauri::command(async)]
+pub fn current_hash(store: State<'_, AppStore>, file_id: String) -> Result<Option<String>> {
+    store.lock().current_hash(&file_id)
+}
+
+/// Checks unsaved text. Nothing is written to the config.
+#[tauri::command(async)]
+pub fn check_host(
+    app: AppHandle,
+    text: String,
+    host: String,
+    allow_commands: bool,
+) -> Result<Check> {
+    check::check(&text, &host, allow_commands, &home(&app)?)
+}
+
+/// Returns the chosen path in the form `IdentityFile` expects, or `None` if cancelled.
+#[tauri::command(async)]
+pub fn pick_key_file(app: AppHandle, window: Window) -> Result<Option<String>> {
+    let home = home(&app)?;
+    let picked = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose a key file")
+        .set_directory(home.join(".ssh"))
+        .blocking_pick_file();
+    let path = picked.and_then(|file| file.into_path().ok());
+    Ok(path.and_then(|path| key_files::to_option(&path, &home)))
+}
+
+/// Tells which key files do not exist. Their content is never read.
+#[tauri::command(async)]
+pub fn missing_key_files(app: AppHandle, paths: Vec<String>) -> Result<Vec<String>> {
+    Ok(key_files::missing(paths, &home(&app)?))
+}
+
 fn config_path(app: &AppHandle) -> Result<PathBuf> {
     // Lets development builds work on a sample instead of the real config.
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("SSH_CONFIG_EDITOR_PATH") {
         return Ok(path.into());
     }
-    let home = app.path().home_dir().map_err(|error| Error::Io { message: error.to_string() })?;
-    Ok(home.join(".ssh").join("config"))
+    Ok(home(app)?.join(".ssh").join("config"))
+}
+
+fn home(app: &AppHandle) -> Result<PathBuf> {
+    app.path().home_dir().map_err(|error| Error::Io { message: error.to_string() })
 }

@@ -1,6 +1,6 @@
 # SSH Config Editor: implementation plan
 
-Status: M0 (project setup), M1 (lossless document) and M2 (safe files) done on 2026-12-28. Next: M3.
+Status: M0 to M4 done on 2026-12-28. The app is usable for editing hosts, as a form or as text. Next: M5.
 
 ## 1. Goal
 
@@ -59,7 +59,7 @@ Config document (pure TypeScript, no Tauri imports)
 Tauri commands (typed)
         |
 Rust backend
-  read | save with conflict check | backups | ssh -G | file watching
+  read | save with conflict check | backups | ssh -G | key files
         |
 ~/.ssh/config and included files
 ```
@@ -72,11 +72,12 @@ src/
   features/
     hosts/         list, search, form
     raw/           CodeMirror view
+    check/         ssh -G dialog
     save/          diff, conflict dialog
     backups/       list and restore
   lib/tauri.ts     the only file that calls the backend
 src-tauri/
-  src/             commands, files, backups, ssh, watcher
+  src/             commands, files, backups, ssh check, key files
   capabilities/    permissions for the window
 tests/fixtures/    sample configs, anonymised
 .github/workflows/build.yml
@@ -124,7 +125,7 @@ Values are config syntax. Free text such as a path with spaces goes through `quo
 
 ### Edit operations
 
-`setOption`, `addOption`, `removeOption`, `addBlock`, `duplicateBlock`, `deleteBlock`, `moveBlock`, `renameHost`, `replaceText`.
+`setOption`, `addOption`, `removeOption`, `addBlock`, `duplicateBlock`, `deleteBlock`, `moveBlock`, `renameHost`, `replaceText`, `replaceEditorText`.
 
 Each returns a new document, which gives undo and redo through a history of documents.
 
@@ -145,7 +146,9 @@ OpenSSH uses the first value it finds for most options. So:
 | `save_config`                 | Take file id, new text and the hash from opening; refuse if the file changed |
 | `list_backups`, `read_backup` | List backups and return the text of one; restoring it is an ordinary save    |
 | `check_host`                  | Run `ssh -G` on the unsaved text                                             |
-| `pick_identity_file`          | Native file picker; returns a path and never reads the key                   |
+| `current_hash`                | Hash of what is on disk now, to notice outside changes                       |
+| `pick_key_file`               | Native file picker; returns a path and never reads the key                   |
+| `missing_key_files`           | Tell which key files do not exist                                            |
 
 The interface passes file ids, not paths, so the web view cannot ask for arbitrary files. It calls these through `src/lib/tauri.ts`.
 
@@ -174,11 +177,15 @@ New files get mode `0600` and a new `.ssh` folder `0700`. On Windows they inheri
 
 ### Checking with `ssh -G`
 
-- Write the unsaved text to a private temporary file and run `ssh -G -F <file> -- <host>` with a 5 second limit.
+- Write the unsaved text to a private temporary folder and run the first `ssh` on the `PATH` as `ssh -G -F config -- <host>` in it, with a 5 second limit. Show which `ssh` was used, as Windows can have several.
 - Pass arguments directly, never through a shell. Reject host names that start with `-`.
-- **`Match exec` runs commands during this check.** If the main file or any included file contains it, ask first and show the command.
+- **`Match exec` runs commands during this check.** If the main file or any included file contains it, ask first and show the command. Also ask when an `Include` cannot be resolved with certainty, for example because it uses a variable.
 - `-F` skips the system-wide config, so say in the result that it covers the user's config only.
-- If `ssh` is missing, disable the check and keep the editor working.
+- If `ssh` is missing, the check says so and the editor keeps working.
+
+### Noticing outside changes
+
+The interface compares hashes every 2 seconds while the window is visible, and when it gets focus. This replaces a file watcher: it also works for linked files and for programs that replace the file, and needs no extra dependency. Without unsaved edits the app offers to reload; with them it offers to compare both versions.
 
 ## 6. Interface
 
@@ -197,6 +204,10 @@ One window with two panes.
 **Save dialog.** Diff, warnings, then confirm.
 
 Also required: keyboard access for every action, light and dark themes that follow the system, and a warning before closing with unsaved changes.
+
+### Editing state
+
+The open document, undo history and saved text live in `src/editor/store.ts`. Typing in one field counts as one undo step. A value that cannot be stored stays in its field, blocks saving, and never reaches the document.
 
 ### Validation
 
@@ -237,13 +248,17 @@ Done when: tests cover an outside change, a failed write, a symlinked config, a 
 - Host list, search, form, other options, add, duplicate, delete, undo and redo.
 - Diff and save dialog.
 
+- Backups dialog, which opens an older version in the editor.
+- Warn before closing with unsaved changes.
+
 Done when: a host can be added, edited and deleted on Windows, and `ssh -G` reports the expected values.
 
 ### M4: Raw view and checks
 
 - CodeMirror view sharing the same document and undo history.
 - `ssh -G` check with the `Match exec` prompt.
-- Watch the file and offer to reload after outside changes.
+- Notice outside changes and offer to reload after outside changes.
+- File picker for key files, and a warning when a key file is missing.
 
 Done when: switching views never changes the text, and an outside change is never overwritten silently.
 

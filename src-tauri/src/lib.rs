@@ -1,4 +1,6 @@
+mod check;
 mod commands;
+mod key_files;
 mod store;
 
 use std::sync::Mutex;
@@ -10,6 +12,7 @@ use store::Store;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let backups = app.path().app_data_dir()?.join("backups");
             app.manage(AppStore(Mutex::new(Store::new(backups))));
@@ -20,6 +23,10 @@ pub fn run() {
             commands::save_config,
             commands::list_backups,
             commands::read_backup,
+            commands::current_hash,
+            commands::check_host,
+            commands::pick_key_file,
+            commands::missing_key_files,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

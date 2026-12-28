@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export type OpenedFile = {
   /** Identifies the file in later calls. The interface never sends paths. */
@@ -31,7 +32,10 @@ export type FileError =
         | "notAFile"
         | "brokenLink"
         | "unknownFile"
-        | "unknownBackup";
+        | "unknownBackup"
+        | "invalidHost"
+        | "sshMissing"
+        | "timedOut";
     }
   | { kind: "io"; message: string };
 
@@ -56,4 +60,43 @@ export function listBackups(fileId: string): Promise<Backup[]> {
 /** Returns the text of a backup. To restore it, save that text. */
 export function readBackup(fileId: string, backupId: string): Promise<string> {
   return invoke("read_backup", { fileId, backupId });
+}
+
+/** The hash of what is on disk now. */
+export function currentHash(fileId: string): Promise<string | null> {
+  return invoke("current_hash", { fileId });
+}
+
+export type HostCheck =
+  /** Checking would run commands, so it needs the user's consent. */
+  | { kind: "runsCommands"; lines: string[] }
+  | { kind: "accepted"; ssh: string; settings: [name: string, value: string][] }
+  | { kind: "rejected"; ssh: string; message: string };
+
+/** Asks the installed ssh how it reads this text for a host. Never connects or saves. */
+export function checkHost(text: string, host: string, allowCommands: boolean): Promise<HostCheck> {
+  return invoke("check_host", { text, host, allowCommands });
+}
+
+/** Returns a path to use for IdentityFile, or null when the user cancels. */
+export function pickKeyFile(): Promise<string | null> {
+  return invoke("pick_key_file");
+}
+
+/** Returns those of the IdentityFile values that certainly do not exist. */
+export function missingKeyFiles(paths: string[]): Promise<string[]> {
+  return invoke("missing_key_files", { paths });
+}
+
+/** Keeps the window open when the user closes it, and calls `ask` instead. Returns a cleanup. */
+export function onCloseRequested(ask: () => void): () => void {
+  const unlisten = getCurrentWindow().onCloseRequested((event) => {
+    event.preventDefault();
+    ask();
+  });
+  return () => void unlisten.then((stop) => stop());
+}
+
+export function closeWindow(): void {
+  void getCurrentWindow().destroy();
 }

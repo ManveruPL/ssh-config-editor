@@ -102,6 +102,12 @@ impl Store {
         Ok(new_hash)
     }
 
+    /// The hash of what is on disk now, to notice changes by other programs.
+    pub fn current_hash(&self, file_id: &str) -> Result<Option<String>> {
+        let content = read_target(&resolve(self.path(file_id)?)?)?;
+        Ok(content.map(|content| hash(&content.bytes)))
+    }
+
     /// Newest first.
     pub fn list_backups(&self, file_id: &str) -> Result<Vec<Backup>> {
         self.path(file_id)?;

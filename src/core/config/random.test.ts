@@ -9,8 +9,10 @@ import {
   duplicateBlock,
   moveBlock,
   removeOption,
+  replaceEditorText,
   replaceText,
   setOption,
+  toEditorText,
 } from "./edit";
 import { quoteArgument, splitArguments } from "./syntax";
 
@@ -130,6 +132,22 @@ function editEverything(document: ConfigDocument, first: number, second: number)
   }
   return { edits, sameSettings };
 }
+
+test("editing as text only changes what was typed", async () => {
+  const anyText = fc.oneof(configText, fc.string({ unit: "binary", maxLength: 100 }));
+  await fc.assert(
+    fc.property(anyText, configText, (before, after) => {
+      const document = parseConfig(before);
+      const same = replaceEditorText(document, toEditorText(document));
+      expect(stringifyConfig(same)).toBe(before);
+      const typed = after.replaceAll("\r\n", "\n");
+      const edited = replaceEditorText(document, typed);
+      expect(toEditorText(edited)).toBe(typed);
+      expect(shape(edited)).toEqual(shape(parseConfig(typed)));
+    }),
+    { numRuns: 1000 },
+  );
+});
 
 test("edits leave the options of every other block alone", async () => {
   await fc.assert(
