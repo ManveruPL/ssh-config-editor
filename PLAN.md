@@ -1,6 +1,6 @@
 # SSH Config Editor: implementation plan
 
-Status: M0 (project setup) done on 2026-12-28. Next: M1.
+Status: M0 (project setup) and M1 (lossless document) done on 2026-12-28. Next: M2.
 
 ## 1. Goal
 
@@ -86,24 +86,31 @@ tests/fixtures/    sample configs, anonymised
 
 ### Model
 
+Implemented in `src/core/config`. A document is a flat list of lines, and the blocks are derived from it after every edit, so the two cannot disagree.
+
 ```ts
 type Line = {
+  id: string; // stays the same when the line is edited
   raw: string; // exact text without its line ending
   eol: "\n" | "\r\n" | "";
   kind: "blank" | "comment" | "directive" | "invalid";
   keyword?: string; // as written; compare case-insensitively
   value?: { start: number; end: number }; // position inside raw
+  problem?: "missing-keyword" | "missing-value" | "unbalanced-quotes";
 };
 
 type Block = {
-  id: string; // stable while the document is open
+  id: string; // the header line's id, or "global"
   kind: "global" | "host" | "match";
+  leading: Line[]; // comments directly above the header
   header?: Line;
   body: Line[];
 };
 ```
 
 Writing the file joins `raw + eol` for every line. An unedited document is therefore identical by construction. Editing a value replaces only that range inside `raw`.
+
+Values are config syntax. Free text such as a path with spaces goes through `quoteArgument` first. An edit that OpenSSH would read differently, such as an unquoted `#`, throws `ConfigEditError`.
 
 ### Rules
 
@@ -112,8 +119,8 @@ Writing the file joins `raw + eol` for every line. An unedited document is there
 - Keep `invalid` lines and flag them in the interface; never drop them.
 - New lines copy the block's indentation and the file's main line ending.
 - `ProxyCommand`, `RemoteCommand` and `LocalCommand` take the rest of the line; do not strip `#` from them.
-- Comments directly above a `Host` line move, duplicate and delete with that host.
-- A file that is not valid UTF-8 opens read-only with an explanation. Keep a byte order mark if present.
+- Comments directly above a `Host` line, at the same indentation, move, duplicate and delete with that host. A comment followed by a blank line, such as a section title, stays where it is.
+- A file that is not valid UTF-8 opens read-only with an explanation. Keep a byte order mark if present, but warn about it: OpenSSH rejects the file.
 
 ### Edit operations
 
