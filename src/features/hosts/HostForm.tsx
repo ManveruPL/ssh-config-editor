@@ -8,11 +8,13 @@ import {
   lineValue,
   removeOption,
   setOption,
+  shiftBlock,
   type Warning,
 } from "../../core/config";
-import { useEditor } from "../../editor/store";
+import { activeFile, useEditor } from "../../editor/store";
 import { AddOption } from "./AddOption";
 import { ChooseKeyFile } from "./ChooseKeyFile";
+import { Forwards } from "./Forwards";
 import { blockTitle } from "./HostList";
 import {
   copyPatterns,
@@ -30,7 +32,12 @@ type Props = { block: Block; warnings: Warning[]; canEdit: boolean; isNew: boole
 
 export function HostForm({ block, warnings, canEdit, isNew }: Props) {
   const edit = useEditor((state) => state.edit);
-  const select = useEditor((state) => state.select);
+  const fileId = useEditor((state) => state.selected.fileId);
+  const { blocks } = useEditor((state) => activeFile(state).document);
+  const index = blocks.findIndex((candidate) => candidate.id === block.id);
+  const select = (blockId: string) => useEditor.getState().select(fileId, blockId);
+  const move = (direction: "up" | "down") =>
+    edit((document) => shiftBlock(document, block.id, direction));
 
   function duplicate() {
     let copyId = "";
@@ -43,8 +50,6 @@ export function HostForm({ block, warnings, canEdit, isNew }: Props) {
   }
 
   function remove() {
-    const { blocks } = useEditor.getState().document;
-    const index = blocks.findIndex((candidate) => candidate.id === block.id);
     const neighbour = blocks[index + 1] ?? blocks[index - 1];
     edit((document) => deleteBlock(document, block.id));
     if (neighbour) select(neighbour.id);
@@ -56,6 +61,12 @@ export function HostForm({ block, warnings, canEdit, isNew }: Props) {
         <h2 className="mr-auto truncate text-xl font-semibold">{blockTitle(block)}</h2>
         {block.header && (
           <>
+            <Button onClick={() => move("up")} disabled={index <= 1}>
+              Move up
+            </Button>
+            <Button onClick={() => move("down")} disabled={index === blocks.length - 1}>
+              Move down
+            </Button>
             <Button onClick={duplicate}>Duplicate</Button>
             <Button look="danger" onClick={remove}>
               Delete
@@ -92,10 +103,20 @@ export function HostForm({ block, warnings, canEdit, isNew }: Props) {
         />
       )}
       {block.kind === "match" && (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          These options apply when the Match condition is met. The condition itself cannot be edited
-          here yet.
-        </p>
+        <div className="flex flex-col gap-1">
+          <TextField
+            label="Condition"
+            fieldKey={`${block.id} condition`}
+            autoSelect={isNew}
+            read={(document) => readPatterns(document, block.id)}
+            write={(document, text) => setOption(document, block.id, text)}
+          />
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            These options apply when every part is true. For example{" "}
+            <code>host *.example.com user git</code> or <code>!localnetwork 10.0.0.0/8</code>.
+            <code> exec</code> runs a command each time you use ssh.
+          </p>
+        </div>
       )}
 
       <MainField block={block} keyword="HostName" label="Address" hint="Same as the name" />
@@ -105,6 +126,7 @@ export function HostForm({ block, warnings, canEdit, isNew }: Props) {
       </div>
       <MainField block={block} keyword="ProxyJump" label="Jump host" hint="Connect directly" />
       <IdentityFiles block={block} />
+      <Forwards block={block} />
       <OtherOptions block={block} />
     </fieldset>
   );

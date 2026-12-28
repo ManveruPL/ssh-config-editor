@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::check::{self, Check};
+use crate::includes::{self, Config};
 use crate::key_files;
 use crate::store::{Backup, Error, OpenedFile, Result, Store};
 
@@ -22,8 +23,14 @@ impl AppStore {
 // `async` runs these off the main thread, so a slow disk cannot freeze the window.
 
 #[tauri::command(async)]
-pub fn open_config(app: AppHandle, store: State<'_, AppStore>) -> Result<OpenedFile> {
-    store.lock().open(&config_path(&app)?)
+pub fn open_config(app: AppHandle, store: State<'_, AppStore>) -> Result<Config> {
+    includes::open(&mut store.lock(), &config_path(&app)?, &home(&app)?)
+}
+
+/// Reads one of the files from `open_config` again.
+#[tauri::command(async)]
+pub fn open_file(store: State<'_, AppStore>, file_id: String) -> Result<OpenedFile> {
+    store.lock().reopen(&file_id)
 }
 
 #[tauri::command(async)]

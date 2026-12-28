@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { type ConfigDocument, lineArguments, sameKeyword, type Warning } from "../../core/config";
+import { lineArguments, sameKeyword, type Warning } from "../../core/config";
+import type { EditorFile } from "../../editor/store";
 import { missingKeyFiles } from "../../lib/tauri";
 
 const TYPING_PAUSE = 400;
 
-/** Warnings for key files that do not exist. Checked again when the window gets focus. */
-export function useMissingKeyFiles(document: ConfigDocument): Warning[] {
+/** Warnings by file id for key files that do not exist. Checked again when the window gets focus. */
+export function useMissingKeyFiles(files: readonly EditorFile[]): (fileId: string) => Warning[] {
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
-  const uses = useMemo(() => findUses(document), [document]);
+  const uses = useMemo(() => files.flatMap(findUses), [files]);
   // A string, so that edits elsewhere in the document do not start another check.
   const paths = JSON.stringify([...new Set(uses.map((use) => use.path))]);
 
@@ -28,9 +29,9 @@ export function useMissingKeyFiles(document: ConfigDocument): Warning[] {
   }, [paths]);
 
   return useMemo(
-    () =>
+    () => (fileId) =>
       uses
-        .filter((use) => missing.has(use.path))
+        .filter((use) => use.fileId === fileId && missing.has(use.path))
         .map(({ blockId, lineId, path }) => ({
           blockId,
           lineId,
@@ -40,10 +41,15 @@ export function useMissingKeyFiles(document: ConfigDocument): Warning[] {
   );
 }
 
-function findUses(document: ConfigDocument) {
+function findUses({ fileId, document }: EditorFile) {
   return document.blocks.flatMap((block) =>
     block.body
       .filter((line) => line.kind === "directive" && sameKeyword(line.keyword, "identityfile"))
-      .map((line) => ({ blockId: block.id, lineId: line.id, path: lineArguments(line)[0] ?? "" })),
+      .map((line) => ({
+        fileId,
+        blockId: block.id,
+        lineId: line.id,
+        path: lineArguments(line)[0] ?? "",
+      })),
   );
 }

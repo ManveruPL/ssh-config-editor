@@ -7,6 +7,8 @@ import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import {
+  findWarnings,
+  formatForward,
   lineArguments,
   lineValue,
   parseConfig,
@@ -87,5 +89,76 @@ describe.skipIf(!hasSsh)("matches the installed ssh", () => {
     expect(accepted).toBe(true);
     const files = settings.filter((setting) => sameKeyword(setting.split(" ")[0], "identityfile"));
     expect(files).toEqual(values.map((value) => `identityfile ${value}`));
+  });
+
+  test.each([
+    ["User a\nHost a\n  User b\n", 1],
+    ["Host *\n  User a\nHost a\n  User b\n", 1],
+    ["Host * !a\n  User a\nHost a\n  User b\n", 0],
+    ["Host A\n  User a\nHost a\n  User b\n", 0],
+    ["Host a*\n  User a\nHost a\n  User b\n", 1],
+    ["Match all\n  User a\nHost a\n  User b\n", 1],
+  ])("agrees that %j has %i ignored options", (config, count) => {
+    expect(findWarnings(parseConfig(config)).filter((found) => found.lineId)).toHaveLength(count);
+    expect(ssh(config).settings).toContain(count === 0 ? "user b" : "user a");
+  });
+
+  test.each([
+    "CertificateFile",
+    "DynamicForward",
+    "IdentityFile",
+    "SendEnv",
+    "GlobalKnownHostsFile",
+    "PermitRemoteOpen",
+    "UserKnownHostsFile",
+    "CanonicalDomains",
+  ])("agrees on whether repeated %s lines add up", (keyword) => {
+    const values = keyword === "PermitRemoteOpen" ? ["h:1", "h:2"] : ["1", "2"];
+    const config = values.map((value) => `${keyword} ${value}\n`).join("");
+    const lines = ssh(config).settings.filter((line) =>
+      line.startsWith(`${keyword.toLowerCase()} `),
+    );
+    expect(findWarnings(parseConfig(config))).toHaveLength(2 - lines.length);
+  });
+
+  test.each([
+    "all",
+    "host a all",
+    "all host a",
+    "!all",
+    "canonical all",
+    "final",
+    "host",
+    "host=a",
+    "Host a",
+    "bogus x",
+    "originalhost a !user x",
+    "tagged x",
+    "localnetwork 10.0.0.0/8",
+  ])("agrees on whether Match %s is valid", (condition) => {
+    const config = `Match ${condition}\n`;
+    expect(findWarnings(parseConfig(config)).length === 0).toBe(ssh(config).accepted);
+  });
+
+  test.each([
+    ["LocalForward", "80", "h:81"],
+    ["LocalForward", "*:80", "[::1]:81"],
+    ["LocalForward", "/tmp/s", "/tmp/t"],
+    ["LocalForward", "0", "h:81"],
+    ["LocalForward", "80", "h"],
+    ["LocalForward", "80", "h:0"],
+    ["LocalForward", "80", ""],
+    ["RemoteForward", "0", "h:81"],
+    ["RemoteForward", "80", ""],
+    ["DynamicForward", "b:80", ""],
+  ] as const)("agrees on whether %s %s %s is valid", (keyword, listen, target) => {
+    const isValid = () => {
+      try {
+        return Boolean(formatForward(keyword, listen, target));
+      } catch {
+        return false;
+      }
+    };
+    expect(isValid()).toBe(ssh(`${keyword} ${listen} ${target}\n`).accepted);
   });
 });

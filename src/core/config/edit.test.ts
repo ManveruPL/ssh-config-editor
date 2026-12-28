@@ -14,6 +14,8 @@ import {
   replaceText,
   setOption,
   toEditorText,
+  addMatch,
+  shiftBlock,
 } from "./edit";
 
 const lineId = (document: ConfigDocument, text: string) =>
@@ -230,4 +232,39 @@ describe("replaceEditorText", () => {
     expect(stringifyConfig(replaceEditorText(document, "Host a"))).toBe("Host a");
     expect(stringifyConfig(replaceEditorText(document, ""))).toBe("");
   });
+});
+
+describe("shiftBlock", () => {
+  const text =
+    "Port 1\n\n# About a\nHost a\n  User a\n\nMatch user b\n  Port 2\n\nHost *\n  User c\n";
+  const shift = (index: number, direction: "up" | "down") => {
+    const document = parseConfig(text);
+    return stringifyConfig(shiftBlock(document, document.blocks[index]!.id, direction));
+  };
+  const swapped =
+    "Port 1\n\nMatch user b\n  Port 2\n\n# About a\nHost a\n  User a\n\nHost *\n  User c\n";
+
+  test("swaps neighbours together with their comments", () => {
+    expect(shift(1, "down")).toBe(swapped);
+    expect(shift(2, "up")).toBe(swapped);
+  });
+
+  test("stops at both ends", () => {
+    expect(shift(1, "up")).toBe(text);
+    expect(shift(3, "down")).toBe(text);
+  });
+
+  test("moves to the end and back", () => {
+    const document = parseConfig(text);
+    const { id } = document.blocks[2]!;
+    const down = shiftBlock(document, id, "down");
+    expect(down.blocks.at(-1)?.id).toBe(id);
+    expect(stringifyConfig(shiftBlock(down, id, "up"))).toBe(text);
+  });
+});
+
+test("adds a Match block above the catch-all", () => {
+  const { document, blockId } = addMatch(parseConfig("Host a\n\nHost *\n"), "user git");
+  expect(stringifyConfig(document)).toBe("Host a\n\nMatch user git\n\nHost *\n");
+  expect(document.blocks[2]?.id).toBe(blockId);
 });

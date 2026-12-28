@@ -1,12 +1,12 @@
-import { EditorView } from "@codemirror/view";
 // @vitest-environment jsdom
+import { EditorView } from "@codemirror/view";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import { stringifyConfig } from "./core/config";
-import { useEditor } from "./editor/store";
+import { activeFile, useEditor } from "./editor/store";
 import * as tauri from "./lib/tauri";
 
 vi.mock("./lib/tauri");
@@ -28,28 +28,43 @@ Host *
 
 /** Stands in for the file on disk. */
 let disk: string | null;
+/** Included files by name. */
+let included: Record<string, string>;
+let skipped: tauri.SkippedInclude[];
 let requestClose: (() => void) | undefined;
 
 const hashOf = (text: string | null) => (text === null ? null : `hash of ${text}`);
 
+function readDisk(id: string): tauri.OpenedFile {
+  const text = id === "config" ? disk : (included[id] ?? null);
+  return {
+    fileId: id,
+    path: `/home/me/.ssh/${id}`,
+    text: text ?? "",
+    hash: hashOf(text),
+    readOnly: null,
+  };
+}
+
 beforeEach(() => {
   disk = CONFIG;
+  included = {};
+  skipped = [];
   requestClose = undefined;
   vi.mocked(tauri.openConfig).mockImplementation(async () => ({
-    fileId: "id",
-    path: "/home/me/.ssh/config",
-    text: disk ?? "",
-    hash: hashOf(disk),
-    readOnly: null,
+    files: ["config", ...Object.keys(included)].map(readDisk),
+    skipped,
   }));
-  vi.mocked(tauri.saveConfig).mockImplementation(async (_id, text, hash) => {
+  vi.mocked(tauri.openFile).mockImplementation(async (id) => readDisk(id));
+  vi.mocked(tauri.saveConfig).mockImplementation(async (id, text, hash) => {
     // The backend rejects with a plain object, not an Error.
     // oxlint-disable-next-line no-throw-literal
-    if (hash !== hashOf(disk)) throw { kind: "conflict" };
-    disk = text;
+    if (hash !== readDisk(id).hash) throw { kind: "conflict" };
+    if (id === "config") disk = text;
+    else included[id] = text;
     return hashOf(text)!;
   });
-  vi.mocked(tauri.currentHash).mockImplementation(async () => hashOf(disk));
+  vi.mocked(tauri.currentHash).mockImplementation(async (id) => readDisk(id).hash);
   vi.mocked(tauri.missingKeyFiles).mockResolvedValue([]);
   vi.mocked(tauri.listBackups).mockResolvedValue([]);
   vi.mocked(tauri.onCloseRequested).mockImplementation((ask) => {
@@ -82,7 +97,7 @@ async function open() {
   return { user, click, fill };
 }
 
-const current = () => stringifyConfig(useEditor.getState().document);
+const current = () => stringifyConfig(activeFile(useEditor.getState()).document);
 const saveButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
 const hostNames = () =>
   within(screen.getByRole("navigation"))
@@ -286,8 +301,8 @@ test("starts a new config when there is none", async () => {
 });
 
 test("only shows a file that cannot be saved", async () => {
-  const opened = await tauri.openConfig();
-  vi.mocked(tauri.openConfig).mockResolvedValue({ ...opened, readOnly: "notUtf8" });
+  const file = { ...readDisk("config"), readOnly: "notUtf8" as const };
+  vi.mocked(tauri.openConfig).mockResolvedValue({ files: [file], skipped: [] });
   const { click } = await open();
   expect(screen.getByText(/not valid UTF-8/)).toBeTruthy();
   await click(/^app/);
@@ -422,4 +437,185 @@ test("adds a chosen key file and warns when one is missing", async () => {
   await click("Choose a key file");
   await waitFor(() => expect(current()).toContain('  IdentityFile "~/.ssh/my key"\n'));
   await screen.findByText("The key file “~/.ssh/my key” does not exist.");
+});
+
+/** A main config with two included files. */
+function addIncludes() {
+  disk = `Include work home\n${CONFIG}`;
+  included = {
+    work: "Host git\n  HostName git.example.com\n",
+    home: "User me\nHost nas\n  ProxyJump bastion\n",
+  };
+}
+
+const diskNow = (): Record<string, string | null> => ({ config: disk, ...included });
+
+test("lists hosts of included files under their file", async () => {
+  addIncludes();
+  await open();
+  const list = within(screen.getByRole("navigation"));
+  const names = (file: string) =>
+    within(list.getByRole("region", { name: `/home/me/.ssh/${file}` }))
+      .getAllByRole("button")
+      .map((button) => button.querySelector("span span")?.textContent);
+  expect(names("config")).toEqual(["General options", "bastion", "app", "*"]);
+  expect(names("work")).toEqual(["git"]);
+  expect(names("home")).toEqual(["General options", "nas"]);
+  // The jump host is in another file, so there is nothing to warn about.
+  expect(list.queryByText("Has a warning")).toBeNull();
+});
+
+test("editing a host in an included file changes only that file", async () => {
+  addIncludes();
+  const before = diskNow();
+  const { user, click, fill } = await open();
+  await click(/^git/);
+  await fill("Port", "2200");
+  await user.click(saveButton());
+  expect(within(screen.getByRole("dialog")).getAllByRole("region")).toHaveLength(1);
+  await click("Keep editing");
+  await confirmSave(user);
+  expect(diskNow()).toEqual({ ...before, work: `${before.work}  Port 2200\n` });
+  expect(tauri.saveConfig).toHaveBeenCalledOnce();
+});
+
+test("adds hosts to the selected file", async () => {
+  addIncludes();
+  const { click } = await open();
+  await click(/^git/);
+  await click("Add host");
+  expect(current()).toBe(`${included["work"]}\nHost new-host\n`);
+});
+
+test("shares one undo history and one save between files", async () => {
+  addIncludes();
+  const before = diskNow();
+  const { user, click, fill } = await open();
+  await click(/^git/);
+  await fill("User", "a");
+  await click(/^app/);
+  await fill("User", "b");
+  await click("Undo");
+  await click("Undo");
+  // The first edit was in the other file, so that file is shown again.
+  expect(field("Names")).toHaveProperty("value", "git");
+  expect(field("User")).toHaveProperty("value", "");
+  expect(saveButton().disabled).toBe(true);
+  await click("Redo");
+  await click("Redo");
+  expect(field("Names")).toHaveProperty("value", "app");
+  await confirmSave(user);
+  expect(diskNow()).toEqual({
+    ...before,
+    work: `${before.work}  User a\n`,
+    config: before.config!.replace("Compression yes\n", "Compression yes\n  User b\n"),
+  });
+});
+
+test("saves the other files when one changed on disk", async () => {
+  addIncludes();
+  const { user, click, fill } = await open();
+  await click(/^git/);
+  await fill("User", "a");
+  await click(/^app/);
+  await fill("Port", "22");
+  included["work"] = "Host outside\n";
+  await user.click(saveButton());
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "The file changed on disk" }));
+  expect(dialog.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toEqual([
+    "/home/me/.ssh/work",
+  ]);
+  expect(disk).toContain("Port 22\n");
+  expect(included["work"]).toBe("Host outside\n");
+  await click("Use the version on disk");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await click(/^outside/);
+  expect(saveButton().disabled).toBe(true);
+});
+
+test("follows a new Include after saving and closes files that are gone", async () => {
+  const { user, click } = await open();
+  await click("General options");
+  await user.type(screen.getByRole("combobox", { name: "New option" }), "Include");
+  await user.type(field("New value"), "work{Enter}");
+  included = { work: "Host git\n" };
+  await confirmSave(user);
+  expect(hostNames()).toContain("git");
+  await click(/^git/);
+  included = {};
+  await windowFocus();
+  await waitFor(() => expect(hostNames()).not.toContain("git"));
+  expect(field("Names")).toHaveProperty("value", "bastion");
+});
+
+test("keeps an included file with unsaved changes open", async () => {
+  addIncludes();
+  const { click, fill } = await open();
+  await click(/^git/);
+  await fill("User", "a");
+  delete included["work"];
+  await windowFocus();
+  expect(current()).toContain("  User a\n");
+});
+
+test("explains an Include that cannot be followed", async () => {
+  disk = "Include ${X}\nHost a\n  ProxyJump b\n";
+  skipped = [{ fileId: "config", line: "Include ${X}", reason: "unclear" }];
+  const { click } = await open();
+  await click(/^General options/);
+  expect(screen.getByText(/cannot tell which files this means/)).toBeTruthy();
+  await click(/^a/);
+  expect(screen.queryByText(/No host here is named/)).toBeNull();
+});
+
+test("moves a host and warns when that makes an option useless", async () => {
+  const { click } = await open();
+  await click(/^\*/);
+  await click("Move up");
+  await click("Move up");
+  expect(hostNames()).toEqual(["General options", "*", "bastion", "app"]);
+  expect(screen.getByRole("button", { name: "Move up" }).matches(":disabled")).toBe(true);
+  await click("Undo");
+  await click("Undo");
+  expect(current()).toBe(CONFIG);
+  await click("Move down");
+  expect(current()).toBe(CONFIG);
+});
+
+test("adds and edits a Match rule", async () => {
+  const { user, click, fill } = await open();
+  await click("Add Match rule");
+  expect(document.activeElement).toBe(field("Condition"));
+  await fill("Condition", "bogus x");
+  expect(screen.getByText(/“bogus” is not a known/)).toBeTruthy();
+  await fill("Condition", 'host db exec "test -f x"');
+  await fill("User", "me");
+  expect(current()).toContain('Match host db exec "test -f x"\n  User me\n\nHost *\n');
+  await user.clear(field("Condition"));
+  expect(saveButton().disabled).toBe(true);
+});
+
+test("adds, edits and removes port forwardings", async () => {
+  const { user, click, fill } = await open();
+  await click(/^app/);
+  await fill("New forward listens on", "8080");
+  await click("Add forward");
+  expect(screen.getByRole("alert").textContent).toContain("Forward to an address");
+  await fill("New forward goes to", "db:80");
+  await click("Add forward");
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "New forward type" }),
+    "SOCKS proxy",
+  );
+  await user.type(field("New forward listens on"), "1080{Enter}");
+  expect(current()).toContain("  LocalForward 8080 db:80\n  DynamicForward 1080\n");
+
+  await fill("Local forward 1 goes to", "db:81");
+  await fill("Local forward 1 listens on", "0");
+  expect(saveButton().disabled).toBe(true);
+  expect(current()).toContain("  LocalForward 8080 db:81\n");
+  await click("Remove Local forward 1");
+  await click("Remove SOCKS proxy forward 1");
+  expect(current()).toBe(CONFIG);
 });

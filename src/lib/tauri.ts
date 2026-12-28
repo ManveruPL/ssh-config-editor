@@ -39,8 +39,26 @@ export type FileError =
     }
   | { kind: "io"; message: string };
 
-export function openConfig(): Promise<OpenedFile> {
+/** An `Include` line that could not be followed, or only in part. */
+export type SkippedInclude = {
+  fileId: string;
+  line: string;
+  reason: "unclear" | "unreadable" | "loop" | "tooDeep";
+};
+
+export type OpenedConfig = {
+  /** The main file first, then all files it includes. */
+  files: OpenedFile[];
+  skipped: SkippedInclude[];
+};
+
+export function openConfig(): Promise<OpenedConfig> {
   return invoke("open_config");
+}
+
+/** Reads one of the files again. */
+export function openFile(fileId: string): Promise<OpenedFile> {
+  return invoke("open_file", { fileId });
 }
 
 /** Returns the hash to pass to the next save. */

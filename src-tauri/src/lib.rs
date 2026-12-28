@@ -1,5 +1,6 @@
 mod check;
 mod commands;
+mod includes;
 mod key_files;
 mod store;
 
@@ -20,6 +21,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::open_config,
+            commands::open_file,
             commands::save_config,
             commands::list_backups,
             commands::read_backup,

@@ -4,7 +4,7 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Notice } from "../../components/Notice";
 import { stringifyConfig } from "../../core/config";
-import { describeError, useEditor } from "../../editor/store";
+import { describeError, fileName, isDirty, useEditor } from "../../editor/store";
 import { checkHost, type HostCheck } from "../../lib/tauri";
 
 /** What people usually want to know. The full list is one click away. */
@@ -19,6 +19,8 @@ export function CheckDialog({
   onClose: () => void;
 }) {
   const inputId = useId();
+  const [main, ...included] = useEditor((state) => state.files);
+  const unsaved = included.filter(isDirty).map(fileName);
   const [host, setHost] = useState(initialHost);
   const [result, setResult] = useState<HostCheck | null>(null);
   const [error, setError] = useState("");
@@ -29,7 +31,7 @@ export function CheckDialog({
     setError("");
     setResult(null);
     try {
-      const text = stringifyConfig(useEditor.getState().document);
+      const text = main ? stringifyConfig(main.document) : "";
       setResult(await checkHost(text, host.trim(), allowCommands));
     } catch (thrown) {
       setError(describeError(thrown));
@@ -49,6 +51,12 @@ export function CheckDialog({
           Shows the settings ssh would use for a host, including your unsaved changes. It does not
           connect. The system-wide ssh config is left out.
         </p>
+        {unsaved.length > 0 && (
+          <Notice look="info">
+            ssh reads included files from disk, so unsaved changes in {unsaved.join(", ")} are not
+            part of this check. Save them first.
+          </Notice>
+        )}
         <form
           className="flex items-end gap-2"
           onSubmit={(event) => {

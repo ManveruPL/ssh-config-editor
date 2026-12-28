@@ -75,6 +75,11 @@ impl Store {
         })
     }
 
+    pub fn reopen(&mut self, file_id: &str) -> Result<OpenedFile> {
+        let path = self.path(file_id)?.to_owned();
+        self.open(&path)
+    }
+
     /// Saves only if the file still has the content that was opened, and returns the new hash.
     pub fn save(&self, file_id: &str, text: &str, opened_hash: Option<&str>) -> Result<String> {
         let target = resolve(self.path(file_id)?)?;

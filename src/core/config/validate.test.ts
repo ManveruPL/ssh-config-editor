@@ -32,3 +32,22 @@ test.each(["none", "jump.example.com", "192.0.2.1", "ssh://u@jump.example.com:22
 test("does not guess about jump hosts when other files are included", () => {
   expect(messages("Include more\nProxyJump gone\n")).toEqual([]);
 });
+
+test.each([
+  ["all host a", "“all” must be the last"],
+  ["bogus x", "“bogus” is not a known"],
+  ["!user", "“user” has no value"],
+  ["host=", "“host” has no value"],
+])("warns about Match %s", (condition, expected) => {
+  expect(messages(`Match ${condition}\n`)).toEqual([expect.stringContaining(expected)]);
+});
+
+test("looks for names in the other files", () => {
+  const main = parseConfig("Include a\nHost bastion app\n");
+  const included = parseConfig("Host app\n  ProxyJump bastion\nHost db\n  ProxyJump gone\n");
+  const check = (complete: boolean) =>
+    findWarnings(included, { others: [main], complete }).map((found) => found.message);
+  const alsoSet = expect.stringContaining("“app” is also set in another file");
+  expect(check(true)).toEqual([alsoSet, expect.stringContaining("“gone”")]);
+  expect(check(false)).toEqual([alsoSet]);
+});

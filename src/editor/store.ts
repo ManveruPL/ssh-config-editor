@@ -1,25 +1,53 @@
 import { create } from "zustand";
 
-import { type ConfigDocument, parseConfig, replaceText, stringifyConfig } from "../core/config";
-import { currentHash, type FileError, openConfig, type OpenedFile, saveConfig } from "../lib/tauri";
+import {
+  type ConfigDocument,
+  GLOBAL_BLOCK_ID,
+  parseConfig,
+  replaceText,
+  stringifyConfig,
+} from "../core/config";
+import {
+  currentHash,
+  type FileError,
+  openConfig,
+  type OpenedFile,
+  openFile,
+  saveConfig,
+  type SkippedInclude,
+} from "../lib/tauri";
 
 const HISTORY_LIMIT = 200;
 
-/** Typing in one field: every keystroke is applied again to the document from before it. */
-type Typing = { key: string; base: ConfigDocument; past: readonly ConfigDocument[] };
-
-type EditorState = {
-  file: Omit<OpenedFile, "text"> | null;
-  loadError: FileError | null;
+export type EditorFile = Omit<OpenedFile, "text"> & {
+  document: ConfigDocument;
   /** The text on disk, as far as we know. */
   savedText: string;
   /** Another program changed the file since then. */
   changedOnDisk: boolean;
-  document: ConfigDocument;
-  past: readonly ConfigDocument[];
-  future: readonly ConfigDocument[];
+  /** `savedText` is another program's version, which the user has not decided about yet. */
+  conflict: boolean;
+};
+
+/** The document of one file, together with the block that was selected at that time. */
+type Step = { fileId: string; blockId: string | null; document: ConfigDocument };
+
+/** Typing in one field: every keystroke is applied again to the document from before it. */
+type Typing = { fileId: string; key: string; base: ConfigDocument; past: readonly Step[] };
+
+type Change = (document: ConfigDocument) => ConfigDocument;
+
+type EditorState = {
+  /** The main config first, then the files it includes. Empty until loaded. */
+  files: readonly EditorFile[];
+  skipped: readonly SkippedInclude[];
+  loadError: FileError | null;
+  /** One history for all files, so that undo always reverts the latest change. */
+  past: readonly Step[];
+  future: readonly Step[];
   typing: Typing | null;
-  selectedId: string | null;
+  /** Edits go to the file that is selected here. */
+  selected: { fileId: string; blockId: string | null };
   /** Fields whose text cannot be stored in the document. They block saving. */
   invalidFields: ReadonlySet<string>;
 
@@ -28,41 +56,97 @@ type EditorState = {
    * Applies a change as one undo step. Changes with the same `typingKey` in a row share a step,
    * so `change` always receives the document from before the first of them.
    */
-  edit: (change: (document: ConfigDocument) => ConfigDocument, typingKey?: string) => void;
+  edit: (change: Change, typingKey?: string) => void;
   stopTyping: () => void;
   undo: () => void;
   redo: () => void;
-  select: (blockId: string) => void;
+  select: (fileId: string, blockId: string) => void;
   setInvalid: (field: string, invalid: boolean) => void;
-  /** On a conflict, the version on disk becomes the one to compare with. */
-  save: () => Promise<"saved" | "conflict">;
+  /**
+   * Saves every changed file and returns the errors by file id. On a conflict, the version on
+   * disk becomes the one to compare with, and the file is marked.
+   */
+  save: () => Promise<ReadonlyMap<string, unknown>>;
   checkDisk: () => Promise<void>;
-  /** Reads the file again to compare with, but leaves the user's version in the editor. */
-  readDisk: () => Promise<void>;
+  /** Reads a file again to compare with, but leaves the user's version in the editor. */
+  readDisk: (fileId: string) => Promise<void>;
   /** Takes over the version last read from disk. Undo brings the user's version back. */
-  discardChanges: () => void;
+  discardChanges: (fileId: string) => void;
+  /** Opens files that are included by now, and closes unchanged ones that no longer are. */
+  followIncludes: () => Promise<void>;
 };
 
-const empty = parseConfig("");
-
 const initialState = {
-  file: null,
+  files: [],
+  skipped: [],
   loadError: null,
-  savedText: "",
-  changedOnDisk: false,
-  document: empty,
   past: [],
   future: [],
   typing: null,
-  selectedId: null,
+  selected: { fileId: "", blockId: null },
   invalidFields: new Set<string>(),
 };
 
 export const useEditor = create<EditorState>()((set, get) => {
-  async function openFile() {
-    const { text, ...file } = await openConfig();
-    set({ file, savedText: text, changedOnDisk: false });
+  function update(fileId: string, changes: Partial<EditorFile>) {
+    set({
+      files: get().files.map((file) => (file.fileId === fileId ? { ...file, ...changes } : file)),
+    });
+  }
+
+  function change(fileId: string, apply: Change, typingKey?: string) {
+    const { files, past, typing, selected } = get();
+    const document = files.find((file) => file.fileId === fileId)?.document;
+    if (!document) return;
+    const isSameField = typing?.fileId === fileId && typing.key === typingKey;
+    const before = isSameField ? typing : { base: document, past };
+    const next = apply(before.base);
+    const unchanged = stringifyConfig(next) === stringifyConfig(before.base);
+
+    update(fileId, { document: unchanged ? before.base : next });
+    set({
+      typing:
+        typingKey === undefined
+          ? null
+          : { fileId, key: typingKey, base: before.base, past: before.past },
+    });
+    if (unchanged) {
+      set({ past: before.past });
+      return;
+    }
+    const blockId = selected.fileId === fileId ? selected.blockId : null;
+    const step = { fileId, blockId, document: before.base };
+    set({ past: [...before.past, step].slice(-HISTORY_LIMIT), future: [] });
+  }
+
+  /** Puts back the document of a step, and returns the step that reverts this. */
+  function restore(step: Step): Step {
+    const { files, selected } = get();
+    const document = files.find((file) => file.fileId === step.fileId)?.document ?? step.document;
+    const stays = selected.fileId === step.fileId;
+    update(step.fileId, { document: step.document });
+    // Show what changed, if that is in another file.
+    if (!stays) set({ selected: { fileId: step.fileId, blockId: step.blockId } });
+    set({ typing: null });
+    return { ...step, blockId: stays ? selected.blockId : step.blockId, document };
+  }
+
+  async function readFile(fileId: string): Promise<string> {
+    const { text, ...file } = await openFile(fileId);
+    update(fileId, { ...file, savedText: text, changedOnDisk: false });
     return text;
+  }
+
+  async function saveFile({ fileId, document, hash }: EditorFile) {
+    const text = stringifyConfig(document);
+    try {
+      const newHash = await saveConfig(fileId, text, hash);
+      update(fileId, { hash: newHash, savedText: text, changedOnDisk: false, conflict: false });
+    } catch (error) {
+      if (toFileError(error).kind !== "conflict") throw error;
+      // Another program may have made exactly the same change.
+      update(fileId, { conflict: (await readFile(fileId)) !== text });
+    }
   }
 
   return {
@@ -71,54 +155,36 @@ export const useEditor = create<EditorState>()((set, get) => {
     async load() {
       set(initialState);
       try {
-        set({ document: parseConfig(await openFile()) });
+        const { files, skipped } = await openConfig();
+        set({
+          files: files.map(toEditorFile),
+          skipped,
+          selected: { fileId: files[0]?.fileId ?? "", blockId: null },
+        });
       } catch (error) {
         set({ loadError: toFileError(error) });
       }
     },
 
-    edit(change, typingKey) {
-      const { document, past, typing } = get();
-      const continued = typingKey !== undefined && typing?.key === typingKey ? typing : null;
-      const before = continued ?? { base: document, past };
-      const next = change(before.base);
-      const nextTyping =
-        typingKey === undefined ? null : { key: typingKey, base: before.base, past: before.past };
-
-      if (stringifyConfig(next) === stringifyConfig(before.base)) {
-        set({ document: before.base, past: before.past, typing: nextTyping });
-        return;
-      }
-      set({
-        document: next,
-        past: [...before.past, before.base].slice(-HISTORY_LIMIT),
-        future: [],
-        typing: nextTyping,
-      });
-    },
+    edit: (apply, typingKey) => change(get().selected.fileId, apply, typingKey),
 
     stopTyping: () => set({ typing: null }),
 
     undo() {
-      const { document, past, future } = get();
-      const previous = past.at(-1);
-      if (!previous) return;
-      set({
-        document: previous,
-        past: past.slice(0, -1),
-        future: [document, ...future],
-        typing: null,
-      });
+      const step = get().past.at(-1);
+      if (!step) return;
+      const reverse = restore(step);
+      set({ past: get().past.slice(0, -1), future: [reverse, ...get().future] });
     },
 
     redo() {
-      const { document, past, future } = get();
-      const [next, ...rest] = future;
-      if (!next) return;
-      set({ document: next, past: [...past, document], future: rest, typing: null });
+      const [step, ...rest] = get().future;
+      if (!step) return;
+      const reverse = restore(step);
+      set({ past: [...get().past, reverse], future: rest });
     },
 
-    select: (selectedId) => set({ selectedId }),
+    select: (fileId, blockId) => set({ selected: { fileId, blockId } }),
 
     setInvalid(field, invalid) {
       const fields = new Set(get().invalidFields);
@@ -128,45 +194,106 @@ export const useEditor = create<EditorState>()((set, get) => {
     },
 
     async save() {
-      const { file, document } = get();
-      if (!file) throw new Error("No file is open");
-      const text = stringifyConfig(document);
-      try {
-        const hash = await saveConfig(file.fileId, text, file.hash);
-        set({ file: { ...file, hash }, savedText: text, changedOnDisk: false, typing: null });
-        return "saved";
-      } catch (error) {
-        if (toFileError(error).kind !== "conflict") throw error;
-        // Another program may have made exactly the same change.
-        return (await openFile()) === text ? "saved" : "conflict";
+      const errors = new Map<string, unknown>();
+      set({ typing: null });
+      for (const file of get().files.filter(isDirty)) {
+        try {
+          // One after the other, so that a failure is easy to understand.
+          // oxlint-disable-next-line no-await-in-loop
+          await saveFile(file);
+        } catch (error) {
+          errors.set(file.fileId, error);
+        }
       }
+      // The files themselves are saved, so a problem here must not look like a failed save.
+      await get()
+        .followIncludes()
+        .catch(() => undefined);
+      return errors;
     },
 
     async checkDisk() {
-      const { file } = get();
+      await Promise.all(
+        get().files.map(async (file) => {
+          const hash = await currentHash(file.fileId).catch(() => undefined);
+          // If the file cannot be read now, saving or reloading will say so. A save or reload in
+          // the meantime makes this answer outdated.
+          const now = get().files.find((candidate) => candidate.fileId === file.fileId);
+          if (hash === undefined || now?.hash !== file.hash) return;
+          const changedOnDisk = hash !== file.hash;
+          if (now.changedOnDisk !== changedOnDisk) update(file.fileId, { changedOnDisk });
+        }),
+      );
+    },
+
+    async readDisk(fileId) {
+      const text = await readFile(fileId);
+      const file = get().files.find((candidate) => candidate.fileId === fileId);
+      update(fileId, { conflict: file !== undefined && stringifyConfig(file.document) !== text });
+    },
+
+    discardChanges(fileId) {
+      const file = get().files.find((candidate) => candidate.fileId === fileId);
       if (!file) return;
-      const hash = await currentHash(file.fileId);
-      // A save or reload in the meantime makes this answer outdated.
-      if (get().file === file) set({ changedOnDisk: hash !== file.hash });
+      change(fileId, (document) => replaceText(document, file.savedText));
+      update(fileId, { conflict: false });
     },
 
-    async readDisk() {
-      await openFile();
-    },
-
-    discardChanges() {
-      const { edit, savedText } = get();
-      edit((document) => replaceText(document, savedText));
+    async followIncludes() {
+      const opened = await openConfig();
+      const { files, past, future, selected } = get();
+      const known = new Map(files.map((file) => [file.fileId, file]));
+      const included = new Set(opened.files.map((file) => file.fileId));
+      const kept = files.filter((file) => !included.has(file.fileId) && isDirty(file));
+      const next = [
+        ...opened.files.map((file) => known.get(file.fileId) ?? toEditorFile(file)),
+        ...kept,
+      ];
+      const isOpen = (fileId: string) => next.some((file) => file.fileId === fileId);
+      set({ skipped: opened.skipped });
+      if (next.length === files.length && files.every((file) => isOpen(file.fileId))) return;
+      set({
+        files: next,
+        past: past.filter((step) => isOpen(step.fileId)),
+        future: future.filter((step) => isOpen(step.fileId)),
+        typing: null,
+        selected: isOpen(selected.fileId)
+          ? selected
+          : { fileId: next[0]?.fileId ?? "", blockId: null },
+      });
     },
   };
 });
 
-export function isDirty({ document, savedText }: EditorState): boolean {
-  return stringifyConfig(document) !== savedText;
+function toEditorFile({ text, ...file }: OpenedFile): EditorFile {
+  const document = parseConfig(text);
+  return { ...file, document, savedText: text, changedOnDisk: false, conflict: false };
 }
 
-export function useIsDirty(): boolean {
-  return useEditor(isDirty);
+export function isDirty(file: EditorFile): boolean {
+  return stringifyConfig(file.document) !== file.savedText;
+}
+
+/** The file with the selected block. Only call this once the config is loaded. */
+export function activeFile({ files, selected }: EditorState): EditorFile {
+  const file = files.find((candidate) => candidate.fileId === selected.fileId);
+  if (!file) throw new Error("No file is open");
+  return file;
+}
+
+/** The selected block. Falls back to another one, as undo can make a block disappear. */
+export function activeBlock(state: EditorState) {
+  const { blocks } = activeFile(state).document;
+  return (
+    blocks.find((block) => block.id === state.selected.blockId) ??
+    blocks.find((block) => block.kind === "host") ??
+    blocks.find((block) => block.id === GLOBAL_BLOCK_ID)
+  );
+}
+
+/** A short name for an included file. */
+export function fileName(file: Pick<EditorFile, "path">): string {
+  return file.path.split(/[\\/]/).at(-1) ?? file.path;
 }
 
 export function toFileError(error: unknown): FileError {

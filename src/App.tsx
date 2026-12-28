@@ -1,22 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "./components/Button";
 import { Notice } from "./components/Notice";
-import { addBlock, type Block, findWarnings, lineArguments } from "./core/config";
-import { describeError, useEditor, useIsDirty } from "./editor/store";
+import { addBlock, addMatch, type ConfigDocument, plainAliases } from "./core/config";
+import { activeBlock, activeFile, describeError, isDirty, useEditor } from "./editor/store";
 import { BackupsDialog } from "./features/backups/BackupsDialog";
 import { CheckDialog } from "./features/check/CheckDialog";
 import { HostForm } from "./features/hosts/HostForm";
 import { HostList } from "./features/hosts/HostList";
 import { unusedAlias } from "./features/hosts/options";
-import { useMissingKeyFiles } from "./features/hosts/useMissingKeyFiles";
+import { useWarnings } from "./features/hosts/useWarnings";
 import { RawView } from "./features/raw/RawView";
 import { CloseGuard } from "./features/save/CloseGuard";
-import { DiskChange } from "./features/save/DiskChange";
+import { DiskChanges } from "./features/save/DiskChange";
 import { SaveDialog } from "./features/save/SaveDialog";
 
 export function App() {
-  const { file, loadError, load } = useEditor();
+  const { files, loadError, load } = useEditor();
   useEffect(() => void load(), [load]);
 
   if (loadError) {
@@ -28,47 +28,44 @@ export function App() {
       </main>
     );
   }
-  return file ? <Editor /> : null;
+  return files.length > 0 ? <Editor /> : null;
 }
 
 function Editor() {
-  const { file, document, past, future, invalidFields, selectedId, edit, select, undo, redo } =
-    useEditor();
-  const dirty = useIsDirty();
-  const [dialog, setDialog] = useState<"save" | "compare" | "check" | "backups" | null>(null);
+  const state = useEditor();
+  const { files, past, future, invalidFields, edit, select, undo, redo } = state;
+  const file = activeFile(state);
+  const selected = activeBlock(state);
+  const dirty = files.some(isDirty);
+  const [dialog, setDialog] = useState<"save" | "check" | "backups" | null>(null);
   const [asText, setAsText] = useState(false);
   const [newId, setNewId] = useState("");
   const search = useRef<HTMLInputElement>(null);
 
-  const missingKeys = useMissingKeyFiles(document);
-  const warnings = useMemo(
-    () => [...findWarnings(document), ...missingKeys],
-    [document, missingKeys],
-  );
-  const canEdit = !file?.readOnly;
-  const canSave = canEdit && dirty && invalidFields.size === 0;
-  // The selected block can disappear through undo.
-  const selected =
-    document.blocks.find((block) => block.id === selectedId) ??
-    document.blocks.find((block) => block.kind === "host") ??
-    document.blocks[0];
+  const warnings = useWarnings();
+  const ownWarnings = warnings.get(file.fileId) ?? [];
+  const canEdit = !file.readOnly;
+  const canSave = dirty && invalidFields.size === 0;
 
-  function addHost() {
+  function add(
+    change: (document: ConfigDocument) => { document: ConfigDocument; blockId: string },
+  ) {
     let blockId = "";
     edit((current) => {
-      const added = addBlock(current, [unusedAlias(current, "new-host")]);
+      const added = change(current);
       blockId = added.blockId;
       return added.document;
     });
-    select(blockId);
+    select(file.fileId, blockId);
     setNewId(blockId);
   }
+
+  const addHost = () => add((current) => addBlock(current, [unusedAlias(current, "new-host")]));
 
   function openSave() {
     // Leaving the field stores what was typed in it.
     if (window.document.activeElement instanceof HTMLElement) window.document.activeElement.blur();
-    const state = useEditor.getState();
-    if (canEdit && state.invalidFields.size === 0) setDialog("save");
+    if (useEditor.getState().invalidFields.size === 0) setDialog("save");
   }
 
   useShortcuts(dialog === null, {
@@ -89,8 +86,8 @@ function Editor() {
     <div className="flex h-screen flex-col">
       <header className="flex items-center gap-2 border-b border-neutral-200 px-4 py-2 dark:border-neutral-700">
         <h1 className="sr-only">SSH Config Editor</h1>
-        <p className="mr-auto min-w-0 truncate text-sm" title={file?.path}>
-          {file?.path}
+        <p className="mr-auto min-w-0 truncate text-sm" title={file.path}>
+          {file.path}
           <output className="ml-2 text-neutral-600 dark:text-neutral-400">
             {dirty ? "Unsaved changes" : ""}
           </output>
@@ -112,15 +109,15 @@ function Editor() {
           Save
         </Button>
       </header>
-      {file?.readOnly && (
+      {file.readOnly && (
         <Notice look="warning">
           {file.readOnly === "notUtf8"
             ? "This file is not valid UTF-8, so saving could damage it. You can only view it."
             : "This file is read-only. You can only view it."}
         </Notice>
       )}
-      <DiskChange dirty={dirty} onCompare={() => setDialog("compare")} />
-      {file?.hash === null && (
+      <DiskChanges onCompare={() => setDialog("save")} />
+      {file.hash === null && (
         <Notice look="info">
           You do not have an SSH config yet. Saving creates it with the hosts you add here.
         </Notice>
@@ -129,45 +126,35 @@ function Editor() {
         <HostList
           selectedId={selected?.id ?? ""}
           warnings={warnings}
-          onAdd={addHost}
+          onAddHost={addHost}
+          onAddMatch={() => add((current) => addMatch(current, "host example.com"))}
           searchRef={search}
           canEdit={canEdit}
         />
         <main className="relative min-w-0 flex-1 overflow-y-auto p-6">
-          {asText && <RawView warnings={warnings} canEdit={canEdit} />}
+          {asText && <RawView key={file.fileId} warnings={ownWarnings} canEdit={canEdit} />}
           {!asText && selected && (
             <HostForm
-              key={selected.id}
+              key={`${file.fileId} ${selected.id}`}
               block={selected}
-              warnings={warnings.filter((warning) => warning.blockId === selected.id)}
+              warnings={ownWarnings.filter((warning) => warning.blockId === selected.id)}
               canEdit={canEdit}
               isNew={selected.id === newId}
             />
           )}
         </main>
       </div>
-      {(dialog === "save" || dialog === "compare") && (
-        <SaveDialog
-          warnings={warnings}
-          changedOnDisk={dialog === "compare"}
+      {dialog === "save" && <SaveDialog warnings={warnings} onClose={() => setDialog(null)} />}
+      {dialog === "check" && (
+        <CheckDialog
+          initialHost={(selected && plainAliases(selected)[0]) ?? ""}
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === "check" && (
-        <CheckDialog initialHost={plainAlias(selected)} onClose={() => setDialog(null)} />
-      )}
-      {dialog === "backups" && file && (
-        <BackupsDialog fileId={file.fileId} onClose={() => setDialog(null)} />
-      )}
+      {dialog === "backups" && <BackupsDialog file={file} onClose={() => setDialog(null)} />}
       <CloseGuard dirty={dirty} onReview={openSave} />
     </div>
   );
-}
-
-/** A name to check the block with. Patterns such as `web-*` do not say which host to use. */
-function plainAlias(block: Block | undefined): string {
-  if (block?.kind !== "host" || !block.header) return "";
-  return lineArguments(block.header).find((name) => !/[*?!]/.test(name)) ?? "";
 }
 
 /** The browser's reload keys would throw away unsaved changes. */

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 
 import { type ConfigDocument, ConfigEditError } from "../../core/config";
-import { useEditor } from "../../editor/store";
+import { activeFile, useEditor } from "../../editor/store";
 
 type Props = {
   label: string;
@@ -30,7 +30,7 @@ export function TextField({
   autoSelect = false,
 }: Props) {
   const id = useId();
-  const value = useEditor((state) => read(state.document));
+  const value = useEditor((state) => read(activeFile(state).document));
   const [draft, setDraft] = useState<Draft | null>(null);
   // Undo, redo and other outside changes win over a draft.
   const current = draft?.result === value ? draft : null;
@@ -53,7 +53,7 @@ export function TextField({
       // Drop what the earlier keystrokes stored, such as "2200" on the way to "220000".
       edit((document) => document, fieldKey);
     }
-    setDraft({ text, result: read(useEditor.getState().document), error: problem });
+    setDraft({ text, result: read(activeFile(useEditor.getState()).document), error: problem });
   }
 
   function handleChange(text: string) {

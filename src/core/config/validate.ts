@@ -7,12 +7,24 @@ import {
   lineValue,
 } from "./document";
 import { isKnownKeyword } from "./keywords";
+import { findIgnored } from "./order";
+import { matchesPattern } from "./pattern";
 import { sameKeyword } from "./syntax";
 
 export type Warning = { blockId: string; lineId?: string; message: string };
 
+/** What is known about the other files that belong to the same config. */
+export type Surroundings = {
+  others: readonly ConfigDocument[];
+  /** False when there may be more files than these, so that nothing is reported as missing. */
+  complete: boolean;
+};
+
 /** Things that are probably mistakes. None of them stop the user from saving. */
-export function findWarnings(document: ConfigDocument): Warning[] {
+export function findWarnings(
+  document: ConfigDocument,
+  { others, complete }: Surroundings = { others: [], complete: !hasInclude(document) },
+): Warning[] {
   const warnings: Warning[] = [];
   if (document.bom) {
     warnings.push({
@@ -21,8 +33,10 @@ export function findWarnings(document: ConfigDocument): Warning[] {
     });
   }
 
-  const hosts = document.blocks.filter((block) => block.kind === "host");
-  const hasInclude = document.lines.some((line) => sameKeyword(line.keyword, "include"));
+  const hosts = [document, ...others]
+    .flatMap((file) => file.blocks)
+    .filter((block) => block.kind === "host");
+  const elsewhere = new Set(others.flatMap((file) => file.blocks.flatMap(plainAliases)));
   const seen = new Set<string>();
   for (const block of document.blocks) {
     const warn = (line: Line, message: string) =>
@@ -35,6 +49,11 @@ export function findWarnings(document: ConfigDocument): Warning[] {
             block.header,
             `“${alias}” is also set further up. ssh uses the first value it finds.`,
           );
+        } else if (elsewhere.has(alias)) {
+          warn(
+            block.header,
+            `“${alias}” is also set in another file. ssh uses the first value it finds.`,
+          );
         }
         seen.add(alias);
       }
@@ -43,8 +62,7 @@ export function findWarnings(document: ConfigDocument): Warning[] {
       const problem = lineProblem(line);
       if (problem) warn(line, problem);
       if (line.kind !== "directive" || !sameKeyword(line.keyword, "proxyjump")) continue;
-      // An included file may define the jump host, so only judge complete configs.
-      const missing = hasInclude
+      const missing = !complete
         ? []
         : jumpAliases(line).filter((alias) => !isDefined(hosts, alias));
       for (const alias of missing) {
@@ -52,7 +70,11 @@ export function findWarnings(document: ConfigDocument): Warning[] {
       }
     }
   }
-  return warnings;
+  return [...warnings, ...findIgnored(document)];
+}
+
+function hasInclude(document: ConfigDocument): boolean {
+  return document.lines.some((line) => sameKeyword(line.keyword, "include"));
 }
 
 export function isValidPort(text: string): boolean {
@@ -66,14 +88,16 @@ function lineProblem(line: Line): string | undefined {
     return `${line.keyword} has a quote that is not closed.`;
   if (!line.keyword) return undefined;
   if (!isKnownKeyword(line.keyword)) return `${line.keyword} is not a known option.`;
+  if (sameKeyword(line.keyword, "match")) return matchProblem(lineArguments(line));
   if (sameKeyword(line.keyword, "port") && !isValidPort(lineArguments(line)[0] ?? "")) {
     return "Port must be a number from 1 to 65535.";
   }
   return undefined;
 }
 
-function plainAliases(block: Block): string[] {
-  const patterns = block.header ? lineArguments(block.header) : [];
+/** The names of a host that are not patterns. */
+export function plainAliases(block: Block): string[] {
+  const patterns = block.kind === "host" && block.header ? lineArguments(block.header) : [];
   return [...new Set(patterns)].filter((pattern) => !/[*?!]/.test(pattern));
 }
 
@@ -95,11 +119,36 @@ function isDefined(hosts: Block[], alias: string): boolean {
   return hosts.some((block) => {
     const patterns = block.header ? lineArguments(block.header) : [];
     // `Host *` matches everything, so it says nothing about whether the alias exists.
-    return patterns.some((pattern) => /[^*]/.test(pattern) && matches(pattern, alias));
+    return patterns.some((pattern) => /[^*]/.test(pattern) && matchesPattern(pattern, alias));
   });
 }
 
-function matches(pattern: string, alias: string): boolean {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`^${escaped.replaceAll("*", ".*").replaceAll("?", ".")}$`, "i").test(alias);
+const PLAIN_CONDITIONS = new Set(["all", "canonical", "final"]);
+const VALUE_CONDITIONS = new Set([
+  "command",
+  "exec",
+  "host",
+  "localnetwork",
+  "localuser",
+  "originalhost",
+  "sessiontype",
+  "tagged",
+  "user",
+  "version",
+]);
+
+function matchProblem(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const [name = "", ...value] = (args[i] ?? "").replace(/^!/, "").split("=");
+    const condition = name.toLowerCase();
+    if (PLAIN_CONDITIONS.has(condition)) {
+      if (condition === "all" && i < args.length - 1) return "“all” must be the last condition.";
+      continue;
+    }
+    if (!VALUE_CONDITIONS.has(condition)) return `“${name}” is not a known Match condition.`;
+    if (!(value.length > 0 ? value.join("=") : args[++i])) {
+      return `The Match condition “${name}” has no value.`;
+    }
+  }
+  return undefined;
 }

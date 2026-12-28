@@ -12,11 +12,10 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::includes::{MAX_DEPTH, Matching, included_files};
 use crate::store::{Error, Result};
 
 const TIME_LIMIT: Duration = Duration::from_secs(5);
-/// The same limit as in OpenSSH.
-const MAX_INCLUDE_DEPTH: usize = 16;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -104,11 +103,8 @@ fn scan(
         let plain = line.replace(['"', '\''], "").to_lowercase();
         if plain.starts_with("match") && plain.contains("exec") {
             found.push(line.to_owned());
-        } else if let Some(rest) = plain.strip_prefix("include")
-            && rest.starts_with([' ', '\t', '='])
-            && depth < MAX_INCLUDE_DEPTH
-        {
-            match included_files(line, home) {
+        } else if plain.starts_with("include") && depth < MAX_DEPTH {
+            match included_files(line, home, Matching::Broad) {
                 Some(files) => {
                     for file in files {
                         if !seen.insert(file.clone()) {
@@ -125,45 +121,6 @@ fn scan(
             }
         }
     }
-}
-
-/// Resolves the patterns of an `Include` line, or returns `None` if that depends on more than
-/// the line itself.
-fn included_files(line: &str, home: &Path) -> Option<Vec<PathBuf>> {
-    let arguments = line.trim_start_matches(|c: char| c != ' ' && c != '\t' && c != '=');
-    let arguments = arguments.trim_start_matches([' ', '\t', '=']);
-    // Escapes, other users' folders and variables are rare here, so do not guess.
-    if arguments.contains(['$', '%', '\'']) || arguments.contains("\\ ") {
-        return None;
-    }
-    let mut files = Vec::new();
-    for pattern in split_quoted(arguments) {
-        let pattern = if let Some(rest) = pattern.strip_prefix("~/") {
-            home.join(rest)
-        } else if pattern.starts_with('~') {
-            return None;
-        } else {
-            home.join(".ssh").join(&pattern)
-        };
-        let options = glob::MatchOptions { require_literal_separator: true, ..Default::default() };
-        files
-            .extend(glob::glob_with(pattern.to_str()?, options).ok()?.filter_map(|path| path.ok()));
-    }
-    Some(files)
-}
-
-fn split_quoted(text: &str) -> Vec<String> {
-    let mut words = vec![String::new()];
-    let mut quoted = false;
-    for char in text.chars() {
-        match char {
-            '"' => quoted = !quoted,
-            ' ' | '\t' if !quoted => words.push(String::new()),
-            _ => words.last_mut().expect("there is always a word").push(char),
-        }
-    }
-    words.retain(|word| !word.is_empty());
-    words
 }
 
 struct Output {
@@ -239,6 +196,15 @@ mod tests {
         }
         for line in ["Match host a", "# Match exec x", "Host exec", "ProxyCommand exec x"] {
             assert!(lines_that_run_commands(line, home.path()).is_empty(), "{line}");
+        }
+    }
+
+    #[test]
+    fn finds_commands_in_included_files_whatever_their_name() {
+        let home = home();
+        fs::write(home.path().join(".ssh/conf.d/.Hidden"), "Match exec x\n").unwrap();
+        for text in ["Include conf.d/*", "Include conf.d/.hid*", "\"Include\"conf.d/.Hidden"] {
+            assert!(!lines_that_run_commands(text, home.path()).is_empty(), "{text}");
         }
     }
 

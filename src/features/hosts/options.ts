@@ -3,6 +3,7 @@ import {
   type Block,
   type ConfigDocument,
   ConfigEditError,
+  findForwards,
   isValidPort,
   type Line,
   lineArguments,
@@ -34,12 +35,13 @@ export function optionLines(block: Block | undefined, keyword: MainKeyword): Lin
 
 /** Options without a field of their own, including repeats that ssh ignores. */
 export function otherLines(block: Block): Line[] {
-  const shown = new Set(
-    MAIN_KEYWORDS.flatMap((keyword) => {
+  const shown = new Set([
+    ...findForwards(block).map((forward) => forward.line),
+    ...MAIN_KEYWORDS.flatMap((keyword) => {
       const lines = optionLines(block, keyword);
       return REPEATABLE.includes(keyword) ? lines : lines.slice(0, 1);
     }),
-  );
+  ]);
   return block.body.filter((line) => line.kind === "directive" && !shown.has(line));
 }
 

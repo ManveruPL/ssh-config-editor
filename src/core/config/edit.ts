@@ -68,8 +68,20 @@ export function addBlock(
   patterns: string[],
   options: NewOption[] = [],
 ): { document: ConfigDocument; blockId: string } {
+  return addSection(document, `Host ${formatPatterns(patterns)}`, options);
+}
+
+/** Like `addBlock`, for a condition in config syntax, such as `user git host *.example.com`. */
+export function addMatch(
+  document: ConfigDocument,
+  condition: string,
+): { document: ConfigDocument; blockId: string } {
+  return addSection(document, `Match ${condition}`, []);
+}
+
+function addSection(document: ConfigDocument, headerText: string, options: NewOption[]) {
   const eol = mainEol(document);
-  const header = createLine(`Host ${formatPatterns(patterns)}`, eol);
+  const header = createLine(headerText, eol);
   const indent = optionIndent(document);
   const added = [header, ...options.map((option) => optionLine(option, indent, eol))];
   const catchAll = document.blocks.find(isCatchAll);
@@ -104,6 +116,20 @@ export function duplicateBlock(
 /** Deletes a block with its own comments. Separate comments further down stay in the file. */
 export function deleteBlock(document: ConfigDocument, blockId: string): ConfigDocument {
   return withLines(document, cutBlock(document, findMovableBlock(document, blockId)).remaining);
+}
+
+/** Swaps a block with the one above or below it. Does nothing at the start or end of the file. */
+export function shiftBlock(
+  document: ConfigDocument,
+  blockId: string,
+  direction: "up" | "down",
+): ConfigDocument {
+  const { blocks } = document;
+  const index = blocks.indexOf(findMovableBlock(document, blockId));
+  // The global section always stays first.
+  if (index === (direction === "up" ? 1 : blocks.length - 1)) return document;
+  const before = blocks[direction === "up" ? index - 1 : index + 2];
+  return moveBlock(document, blockId, before?.id ?? null);
 }
 
 /** Moves a block to just above another one, or to the end of the file. */

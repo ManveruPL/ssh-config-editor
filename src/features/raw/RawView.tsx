@@ -18,7 +18,7 @@ import {
   toEditorText,
   type Warning,
 } from "../../core/config";
-import { useEditor } from "../../editor/store";
+import { activeFile, useEditor } from "../../editor/store";
 
 /** A pause in typing this long starts a new undo step. */
 const UNDO_PAUSE = 1000;
@@ -66,8 +66,8 @@ type Props = { warnings: Warning[]; canEdit: boolean };
 
 /** Edits the same document as the form, with the same undo history. */
 export function RawView({ warnings, canEdit }: Props) {
-  const document = useEditor((state) => state.document);
-  const selectedId = useEditor((state) => state.selectedId);
+  const document = useEditor((state) => activeFile(state).document);
+  const selectedId = useEditor((state) => state.selected.blockId);
   const container = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
 
@@ -75,7 +75,10 @@ export function RawView({ warnings, canEdit }: Props) {
     if (!container.current) return undefined;
     const editor = createEditor(container.current, canEdit);
     view.current = editor;
-    return () => editor.destroy();
+    return () => {
+      editor.destroy();
+      useEditor.getState().stopTyping();
+    };
   }, [canEdit]);
 
   // Undo, a reload and similar change the document from outside this editor.
@@ -84,7 +87,7 @@ export function RawView({ warnings, canEdit }: Props) {
   }, [document]);
 
   useEffect(() => {
-    const { blocks, lines } = useEditor.getState().document;
+    const { blocks, lines } = activeFile(useEditor.getState()).document;
     const block = blocks.find((candidate) => candidate.id === selectedId);
     if (!block || !view.current) return;
     scrollToLine(view.current, block.header ? lines.indexOf(block.header) + 1 : 1);
@@ -123,7 +126,7 @@ function createEditor(parent: HTMLElement, canEdit: boolean): EditorView {
   return new EditorView({
     parent,
     state: EditorState.create({
-      doc: toEditorText(useEditor.getState().document),
+      doc: toEditorText(activeFile(useEditor.getState()).document),
       extensions: [
         // Without this, a stray carriage return inside a line would count as a line break.
         EditorState.lineSeparator.of("\n"),

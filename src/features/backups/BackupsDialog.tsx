@@ -4,13 +4,14 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Notice } from "../../components/Notice";
 import { replaceText } from "../../core/config";
-import { describeError, useEditor } from "../../editor/store";
+import { describeError, type EditorFile, useEditor } from "../../editor/store";
 import { type Backup, listBackups, readBackup } from "../../lib/tauri";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 /** Loads an older version into the editor. The user still reviews and saves it as usual. */
-export function BackupsDialog({ fileId, onClose }: { fileId: string; onClose: () => void }) {
+export function BackupsDialog({ file, onClose }: { file: EditorFile; onClose: () => void }) {
+  const { fileId } = file;
   const edit = useEditor((state) => state.edit);
   const [backups, setBackups] = useState<Backup[] | null>(null);
   const [error, setError] = useState("");
@@ -32,6 +33,7 @@ export function BackupsDialog({ fileId, onClose }: { fileId: string; onClose: ()
   return (
     <Dialog title="Backups" onClose={onClose} actions={<Button onClick={onClose}>Close</Button>}>
       <div className="flex flex-col gap-3">
+        <p className="break-all">{file.path}</p>
         <p className="text-neutral-600 dark:text-neutral-400">
           Opening a backup only changes the editor. Nothing is written until you save, and you can
           undo it.

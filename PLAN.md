@@ -1,6 +1,6 @@
 # SSH Config Editor: implementation plan
 
-Status: M0 to M4 done on 2026-12-28. The app is usable for editing hosts, as a form or as text. Next: M5.
+Status: M0 to M5 done on 2026-12-28. The app edits hosts in the main config and in included files. Next: M6.
 
 ## 1. Goal
 
@@ -125,7 +125,7 @@ Values are config syntax. Free text such as a path with spaces goes through `quo
 
 ### Edit operations
 
-`setOption`, `addOption`, `removeOption`, `addBlock`, `duplicateBlock`, `deleteBlock`, `moveBlock`, `renameHost`, `replaceText`, `replaceEditorText`.
+`setOption`, `addOption`, `removeOption`, `addBlock`, `duplicateBlock`, `deleteBlock`, `addMatch`, `moveBlock`, `shiftBlock`, `renameHost`, `replaceText`, `replaceEditorText`.
 
 Each returns a new document, which gives undo and redo through a history of documents.
 
@@ -134,21 +134,21 @@ Each returns a new document, which gives undo and redo through a history of docu
 OpenSSH uses the first value it finds for most options. So:
 
 - Insert new hosts above the first catch-all block (`Host *` or `Match all`).
-- Warn when a block above already sets the same option for a host.
+- Warn when an earlier line in the same file already sets an option for every host it applies to (`order.ts`). Options that add up, such as `IdentityFile`, are left out. The order across files is not judged.
 - Never sort the file automatically. Sorting the list affects the view only.
 
 ## 5. Rust backend
 
-| Command                       | Purpose                                                                      |
-| ----------------------------- | ---------------------------------------------------------------------------- |
-| `open_config`                 | Return text, file id and content hash for the main config                    |
-| `open_include`                | Same, for a file reached through `Include`                                   |
-| `save_config`                 | Take file id, new text and the hash from opening; refuse if the file changed |
-| `list_backups`, `read_backup` | List backups and return the text of one; restoring it is an ordinary save    |
-| `check_host`                  | Run `ssh -G` on the unsaved text                                             |
-| `current_hash`                | Hash of what is on disk now, to notice outside changes                       |
-| `pick_key_file`               | Native file picker; returns a path and never reads the key                   |
-| `missing_key_files`           | Tell which key files do not exist                                            |
+| Command                       | Purpose                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `open_config`                 | Return text, file id and hash of the main config and of every file it includes |
+| `open_file`                   | Read one of those files again                                                  |
+| `save_config`                 | Take file id, new text and the hash from opening; refuse if the file changed   |
+| `list_backups`, `read_backup` | List backups and return the text of one; restoring it is an ordinary save      |
+| `check_host`                  | Run `ssh -G` on the unsaved text                                               |
+| `current_hash`                | Hash of what is on disk now, to notice outside changes                         |
+| `pick_key_file`               | Native file picker; returns a path and never reads the key                     |
+| `missing_key_files`           | Tell which key files do not exist                                              |
 
 The interface passes file ids, not paths, so the web view cannot ask for arbitrary files. It calls these through `src/lib/tauri.ts`.
 
@@ -168,6 +168,14 @@ Saving unchanged text does nothing. Read-only files and files that are not UTF-8
 If any step fails, the original stays untouched and the interface keeps the unsaved edits.
 
 New files get mode `0600` and a new `.ssh` folder `0700`. On Windows they inherit the user profile's access rules.
+
+### Included files
+
+- Relative paths start at `~/.ssh`, as in OpenSSH. Each file is opened once, up to 16 levels deep.
+- Only `Include` lines on disk are followed, so a new one takes effect after saving. The files are looked up again after each save and reload, and when the window gets focus.
+- Lines that use variables, escapes or another user's home folder are reported and not followed. On Windows this includes paths that start with `/`: Git's `ssh` reads `/c/x` as `C:\x`, Windows' own does not. For `C:\x` it is the other way round, and the app follows Windows.
+- All files share one undo history and one save dialog. Each file is saved, backed up and checked for conflicts on its own.
+- `ssh -G` reads included files from disk, so the check says when they have unsaved changes.
 
 ### Backups
 
