@@ -280,7 +280,7 @@ Done when: editing a host in an included file changes only that file.
 ### M6: Release
 
 - Installers: NSIS for Windows, DMG for macOS, AppImage and deb for Linux.
-- Icons, README and changelog. No licence while the project is private.
+- Icons, README and changelog. Licence GPL-3.0, added after the project became public.
 - No code signing for the first release, so Windows and macOS show a warning. macOS builds are signed ad hoc, which Apple processors require.
 - `src-tauri/Cargo.toml` holds the only version number.
 
@@ -362,6 +362,6 @@ Tests always use temporary folders and never the real `~/.ssh`.
 ## 11. Decided questions
 
 1. No Mac is available, so macOS uses a GitHub-hosted runner.
-2. The repository stays private for now, without a licence.
+2. The repository is public, under GPL-3.0.
 3. No code signing for the first release.
 4. The name is SSH Config Editor.

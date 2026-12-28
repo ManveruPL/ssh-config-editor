@@ -26,6 +26,11 @@
     "active": true,
     "targets": ["nsis", "app", "dmg", "deb", "appimage"],
     "publisher": "ManveruPL",
+    "copyright": "Copyright © 2026 ManveruPL. Licensed under the GNU GPL, version 3.",
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
+    },
     "category": "DeveloperTool",
     "shortDescription": "Visual editor for the SSH config",
     "longDescription": "Edits ~/.ssh/config through forms and keeps comments, order and formatting as they are.",

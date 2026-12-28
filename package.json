@@ -1,6 +1,7 @@
 {
   "name": "ssh-config-editor",
   "private": true,
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +12,7 @@
     "lint": "oxlint --deny-warnings",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
+    "notices": "node scripts/notices.mjs",
     "check:rust": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked",
     "check": "pnpm run \"/^(format:check|lint|typecheck|test|check:rust)$/\""
   },

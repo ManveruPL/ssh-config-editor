@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 (2026-12-28)
+
+- The app is now under the GPL-3.0 licence. The installers contain it, together with the licences of the packages used.
+
+The installers are still not signed, so Windows and macOS show a warning.
+
 ## 0.1.1 (2026-12-28)
 
 - Search and replace inside the text view with Ctrl+F (Cmd+F on macOS). It used to jump to the host search.

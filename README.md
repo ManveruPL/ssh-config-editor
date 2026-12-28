@@ -35,3 +35,9 @@ pnpm tauri build  # make the installer
 `pnpm tauri dev` opens your real config. To use a sample instead, set `SSH_CONFIG_EDITOR_PATH` to its path. Release builds ignore this setting.
 
 [PLAN.md](PLAN.md) explains the design. [docs/releasing.md](docs/releasing.md) covers the build machine and releases.
+
+## Licence
+
+Copyright © 2026 ManveruPL. This program is free software under the [GNU General Public License, version 3](LICENSE). It comes without any warranty.
+
+The packages it contains have their own licences, listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

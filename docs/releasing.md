@@ -22,14 +22,13 @@ Until this is done, pushes are not built, and GitHub's Windows machines make the
 5. Under **Settings > Secrets and variables > Actions > Variables**, add `WINDOWS_RUNNER` with the value `self-hosted`.
 6. Run the workflow by hand in fast mode to test it.
 
-Keep the repository private while it uses this runner.
+Only use this runner while the repository is private. In a public one, a pull request from a stranger could run code on it.
 
 ## Release
 
-1. Set the version in `src-tauri/Cargo.toml`, run `cargo check` in `src-tauri` to update `Cargo.lock`, then run `pnpm check`.
-2. Add a `## <version> (<date>)` section to `CHANGELOG.md`, then commit and push. It becomes the text of the release.
-3. Run the workflow by hand in clean mode, and try each installer on its own system: install, open, edit, save, restore a backup, uninstall.
-4. Tag and push: `git tag v0.1.0`, then `git push origin v0.1.0`.
-5. Check the draft under **Releases** and publish it.
-
-Before the project becomes public, choose a licence, add the notices of the bundled packages, and move pull request builds off the own runner.
+1. If dependencies changed, run `pnpm notices` to update `THIRD-PARTY-NOTICES.txt`.
+2. Set the version in `src-tauri/Cargo.toml`, run `cargo check` in `src-tauri` to update `Cargo.lock`, then run `pnpm check`.
+3. Add a `## <version> (<date>)` section to `CHANGELOG.md`, then commit and push. It becomes the text of the release.
+4. Run the workflow by hand in clean mode, and try each installer on its own system: install, open, edit, save, restore a backup, uninstall.
+5. Tag and push: `git tag v0.1.0`, then `git push origin v0.1.0`.
+6. Check the draft under **Releases** and publish it.

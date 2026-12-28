@@ -1,9 +1,11 @@
 [package]
 name = "ssh-config-editor"
-version = "0.1.1"
+version = "0.1.2"
 description = "Visual editor for OpenSSH client config files"
 edition = "2024"
 publish = false
+license = "GPL-3.0-only"
+repository = "https://github.com/ManveruPL/ssh-config-editor"
 
 [lib]
 # The `_lib` suffix avoids a name clash with the binary on Windows.
