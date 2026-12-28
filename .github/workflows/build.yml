@@ -139,7 +139,11 @@ jobs:
           awk -v version="${GITHUB_REF_NAME#v}" '/^## /{found = $2 == version; next} found' CHANGELOG.md > notes.md
           grep -q . notes.md
       - name: Create a draft release
-        run: gh release create "$GITHUB_REF_NAME" installers/* --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+        run: |
+          # Some of the installers are in subfolders.
+          mapfile -d '' files < <(find installers -type f -print0)
+          test "${#files[@]}" -eq 4
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
