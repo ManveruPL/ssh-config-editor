@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "sortImports": true,
+  "sortTailwindcss": { "stylesheet": "./src/index.css" },
+  "ignorePatterns": [
+    "dist",
+    "src-tauri/target",
+    "src-tauri/gen",
+    "tests/fixtures",
+    "pnpm-lock.yaml"
+  ]
+}

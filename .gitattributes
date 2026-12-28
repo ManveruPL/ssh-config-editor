@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+# Sample configs must keep their exact bytes, including line endings.
+tests/fixtures/** -text
