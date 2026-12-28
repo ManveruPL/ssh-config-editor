@@ -1,5 +1,6 @@
 import { defaultKeymap } from "@codemirror/commands";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
+import { search, searchKeymap } from "@codemirror/search";
 import { Annotation, EditorState } from "@codemirror/state";
 import {
   drawSelection,
@@ -57,6 +58,15 @@ const theme = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-gutters": { backgroundColor: "transparent", border: "none", color: "inherit", opacity: 0.6 },
   ".cm-activeLine": { backgroundColor: "light-dark(#0000000a, #ffffff0d)" },
+  ".cm-panels": { backgroundColor: "light-dark(#f5f5f5, #262626)", color: "inherit" },
+  ".cm-panels .cm-textfield, .cm-panels .cm-button": {
+    backgroundColor: "light-dark(#ffffff, #404040)",
+    backgroundImage: "none",
+    border: "1px solid light-dark(#a3a3a3, #737373)",
+    borderRadius: "4px",
+    color: "inherit",
+    fontSize: "12px",
+  },
   ".cm-cursor": { borderLeftColor: "currentColor" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
     { backgroundColor: "light-dark(#99f6e4, #115e59)" },
@@ -135,7 +145,8 @@ function createEditor(parent: HTMLElement, canEdit: boolean): EditorView {
         lineNumbers(),
         drawSelection(),
         highlightActiveLine(),
-        keymap.of(defaultKeymap),
+        search({ top: true }),
+        keymap.of([...searchKeymap, ...defaultKeymap]),
         language,
         syntaxHighlighting(colors),
         theme,

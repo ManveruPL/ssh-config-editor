@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (2026-12-28)
+
+- Search and replace inside the text view with Ctrl+F (Cmd+F on macOS). It used to jump to the host search.
+- The selected host stays selected when a reload or a restored backup changes the file in several places.
+
+The installers are still not signed, so Windows and macOS show a warning.
+
 ## 0.1.0 (2026-12-28)
 
 First version.

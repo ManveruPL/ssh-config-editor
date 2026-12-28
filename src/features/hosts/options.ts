@@ -17,7 +17,7 @@ import {
 } from "../../core/config";
 
 /** Options with their own field. All others are listed as rows below them. */
-export const MAIN_KEYWORDS = ["HostName", "User", "Port", "ProxyJump", "IdentityFile"] as const;
+const MAIN_KEYWORDS = ["HostName", "User", "Port", "ProxyJump", "IdentityFile"] as const;
 export type MainKeyword = (typeof MAIN_KEYWORDS)[number];
 
 /** These add up when repeated. For the others, ssh uses only the first line. */

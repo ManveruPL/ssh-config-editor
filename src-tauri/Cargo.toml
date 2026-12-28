@@ -1,6 +1,6 @@
 [package]
 name = "ssh-config-editor"
-version = "0.1.0"
+version = "0.1.1"
 description = "Visual editor for OpenSSH client config files"
 edition = "2024"
 publish = false

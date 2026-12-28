@@ -348,6 +348,18 @@ test("edits the same document as text, with the same undo", async () => {
   expect(typeText("app", "web").state.sliceDoc()).toContain("Host web\n  HostName 192.0.2.10");
 });
 
+test("searches the text while editing it, and the hosts otherwise", async () => {
+  const { user, click } = await open();
+  await click("Edit as text");
+  await user.keyboard("{Control>}f{/Control}");
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  act(() => screen.getByRole("textbox", { name: "Config text" }).focus());
+  await user.keyboard("{Control>}f{/Control}");
+  expect(screen.getByRole("textbox", { name: "Find" })).toBeDefined();
+  expect(document.activeElement).not.toBe(screen.getByRole("searchbox"));
+  expect(current()).toBe(CONFIG);
+});
+
 test("shows an undo inside the text view", async () => {
   const { click } = await open();
   await click("Edit as text");

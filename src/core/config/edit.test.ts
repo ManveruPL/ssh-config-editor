@@ -201,6 +201,22 @@ describe("replaceText", () => {
     expect(longer.blocks[1]?.id).toBe(document.blocks[1]?.id);
     expect(longer.blocks[3]?.id).toBe(document.blocks[3]?.id);
   });
+
+  test("keeps the ids of hosts between changes in several places", () => {
+    const document = parseConfig(THREE);
+    const ids = document.blocks.map((block) => block.id);
+    for (const text of [
+      THREE.replace("User u\n", "User u\n  Port 1\n").replace("Port 22", "Port 23"),
+      THREE.replace("  User u\n", "").replace("Port 22", "Port 23"),
+      // As many lines as before, but the hosts in between moved up.
+      THREE.replace("  User u\n", "").replace("Port 22\n", "Port 23\n  Tag t\n"),
+    ]) {
+      const changed = replaceText(document, text);
+      expect(stringifyConfig(changed)).toBe(text);
+      expect(changed.blocks.map((block) => block.id)).toEqual(ids);
+      expect(new Set(changed.lines.map((line) => line.id)).size).toBe(changed.lines.length);
+    }
+  });
 });
 
 describe("replaceEditorText", () => {

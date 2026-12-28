@@ -171,6 +171,8 @@ function useShortcuts(enabled: boolean, shortcuts: Record<string, () => void>) {
   useEffect(() => {
     if (!enabled) return undefined;
     function handleKey(event: KeyboardEvent) {
+      // The text view handles some keys itself, such as the one for searching.
+      if (event.defaultPrevented) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const action = latest.current[`${event.shiftKey ? "shift+" : ""}${event.key.toLowerCase()}`];
       if (!action) return;

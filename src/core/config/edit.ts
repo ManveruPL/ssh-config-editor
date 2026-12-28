@@ -199,7 +199,11 @@ function isSameLine(a: Line, b: Line): boolean {
   return a.raw === b.raw && a.eol === b.eol;
 }
 
-/** Gives new lines the identity of the old ones they match, going by the unchanged start and end. */
+/**
+ * Gives new lines the identity of the old ones they match: those in the unchanged start and end,
+ * and in between those whose text occurs only once. Other lines are matched by position, if none
+ * were added or removed.
+ */
 function matchLines(
   before: readonly Line[],
   after: readonly Line[],
@@ -215,12 +219,34 @@ function matchLines(
   let tail = 0;
   while (tail < shortest - head && same(-1 - tail)) tail++;
 
+  const oldLines = before.slice(head, before.length - tail);
+  const newLines = after.slice(head, after.length - tail);
+  const oldByText = uniqueByText(oldLines);
+  const newByText = uniqueByText(newLines);
+  const matches = newLines.map((line) =>
+    newByText.has(line.raw) ? oldByText.get(line.raw) : undefined,
+  );
+  const taken = new Set(matches);
   const sameCount = before.length === after.length;
-  const changed = after.slice(head, after.length - tail).map((line, offset) => {
-    const old = sameCount ? before[head + offset] : undefined;
-    return old ? { ...line, id: old.id } : line;
+  const changed = newLines.map((line, index) => {
+    const neighbour = sameCount ? oldLines[index] : undefined;
+    const old = matches[index] ?? (taken.has(neighbour) ? undefined : neighbour);
+    if (!old) return line;
+    return isSame(old, line) ? old : { ...line, id: old.id };
   });
   return [...before.slice(0, head), ...changed, ...before.slice(before.length - tail)];
+}
+
+/** The lines whose text occurs only once. */
+function uniqueByText(lines: readonly Line[]): Map<string, Line> {
+  const unique = new Map<string, Line>();
+  const seen = new Set<string>();
+  for (const line of lines) {
+    if (seen.has(line.raw)) unique.delete(line.raw);
+    else unique.set(line.raw, line);
+    seen.add(line.raw);
+  }
+  return unique;
 }
 
 function findBlock(document: ConfigDocument, id: string): Block {

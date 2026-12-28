@@ -3,9 +3,9 @@
  * The behaviour is checked against the real `ssh` in tests/core/openssh.test.ts.
  */
 
-export type LineKind = "blank" | "comment" | "directive" | "invalid";
+type LineKind = "blank" | "comment" | "directive" | "invalid";
 
-export type LineProblem = "missing-keyword" | "missing-value" | "unbalanced-quotes";
+type LineProblem = "missing-keyword" | "missing-value" | "unbalanced-quotes";
 
 export type LineSyntax = {
   kind: LineKind;

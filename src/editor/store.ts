@@ -296,7 +296,7 @@ export function fileName(file: Pick<EditorFile, "path">): string {
   return file.path.split(/[\\/]/).at(-1) ?? file.path;
 }
 
-export function toFileError(error: unknown): FileError {
+function toFileError(error: unknown): FileError {
   if (typeof error === "object" && error !== null && "kind" in error) return error as FileError;
   return { kind: "io", message: error instanceof Error ? error.message : String(error) };
 }
