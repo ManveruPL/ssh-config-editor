@@ -20,6 +20,7 @@ pub enum Error {
     /// Not something `ssh` accepts as a host name.
     InvalidHost,
     SshMissing,
+    SshDirMissing,
     TimedOut,
     Io {
         message: String,

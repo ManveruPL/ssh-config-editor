@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (2026-12-29)
+
+- Open the `.ssh` folder directly from the header to quickly access keys such as public keys.
+
+The installers are still not signed, so Windows and macOS show a warning.
+
 ## 0.1.2 (2026-12-28)
 
 - The app is now under the GPL-3.0 licence. The installers contain it, together with the licences of the packages used.

@@ -66,6 +66,7 @@ beforeEach(() => {
   });
   vi.mocked(tauri.currentHash).mockImplementation(async (id) => readDisk(id).hash);
   vi.mocked(tauri.missingKeyFiles).mockResolvedValue([]);
+  vi.mocked(tauri.openSshDir).mockResolvedValue(undefined);
   vi.mocked(tauri.listBackups).mockResolvedValue([]);
   vi.mocked(tauri.onCloseRequested).mockImplementation((ask) => {
     requestClose = ask;
@@ -630,4 +631,18 @@ test("adds, edits and removes port forwardings", async () => {
   await click("Remove Local forward 1");
   await click("Remove SOCKS proxy forward 1");
   expect(current()).toBe(CONFIG);
+});
+
+test("opens the .ssh folder and shows an error when it cannot be opened", async () => {
+  const { click } = await open();
+  await click("Open .ssh");
+  expect(tauri.openSshDir).toHaveBeenCalledOnce();
+
+  vi.mocked(tauri.openSshDir).mockRejectedValueOnce({ kind: "sshDirMissing" });
+  await click("Open .ssh");
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "The .ssh folder does not exist yet.",
+  );
+  await click("Dismiss");
+  expect(screen.queryByRole("alert")).toBeNull();
 });

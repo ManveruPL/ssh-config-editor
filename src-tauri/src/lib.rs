@@ -29,6 +29,7 @@ pub fn run() {
             commands::check_host,
             commands::pick_key_file,
             commands::missing_key_files,
+            commands::open_ssh_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

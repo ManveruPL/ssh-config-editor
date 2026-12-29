@@ -35,6 +35,7 @@ export type FileError =
         | "unknownBackup"
         | "invalidHost"
         | "sshMissing"
+        | "sshDirMissing"
         | "timedOut";
     }
   | { kind: "io"; message: string };
@@ -104,6 +105,11 @@ export function pickKeyFile(): Promise<string | null> {
 /** Returns those of the IdentityFile values that certainly do not exist. */
 export function missingKeyFiles(paths: string[]): Promise<string[]> {
   return invoke("missing_key_files", { paths });
+}
+
+/** Opens the user's `.ssh` folder in the system file manager. */
+export function openSshDir(): Promise<void> {
+  return invoke("open_ssh_dir");
 }
 
 /** Keeps the window open when the user closes it, and calls `ask` instead. Returns a cleanup. */

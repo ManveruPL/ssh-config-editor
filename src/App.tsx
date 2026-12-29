@@ -14,6 +14,7 @@ import { RawView } from "./features/raw/RawView";
 import { CloseGuard } from "./features/save/CloseGuard";
 import { DiskChanges } from "./features/save/DiskChange";
 import { SaveDialog } from "./features/save/SaveDialog";
+import { openSshDir } from "./lib/tauri";
 
 export function App() {
   const { files, loadError, load } = useEditor();
@@ -40,6 +41,7 @@ function Editor() {
   const [dialog, setDialog] = useState<"save" | "check" | "backups" | null>(null);
   const [asText, setAsText] = useState(false);
   const [newId, setNewId] = useState("");
+  const [openDirError, setOpenDirError] = useState("");
   const search = useRef<HTMLInputElement>(null);
 
   const warnings = useWarnings();
@@ -68,6 +70,15 @@ function Editor() {
     if (useEditor.getState().invalidFields.size === 0) setDialog("save");
   }
 
+  async function handleOpenSshDir() {
+    try {
+      setOpenDirError("");
+      await openSshDir();
+    } catch (thrown) {
+      setOpenDirError(describeError(thrown));
+    }
+  }
+
   useShortcuts(dialog === null, {
     s: () => dirty && openSave(),
     z: undo,
@@ -92,6 +103,7 @@ function Editor() {
             {dirty ? "Unsaved changes" : ""}
           </output>
         </p>
+        <Button onClick={handleOpenSshDir}>Open .ssh</Button>
         <Button onClick={() => setAsText(!asText)}>
           {asText ? "Edit as form" : "Edit as text"}
         </Button>
@@ -109,6 +121,14 @@ function Editor() {
           Save
         </Button>
       </header>
+      {openDirError && (
+        <Notice look="error">
+          <div className="flex items-center gap-2">
+            <p className="mr-auto min-w-0 break-words">{openDirError}</p>
+            <Button onClick={() => setOpenDirError("")}>Dismiss</Button>
+          </div>
+        </Notice>
+      )}
       {file.readOnly && (
         <Notice look="warning">
           {file.readOnly === "notUtf8"

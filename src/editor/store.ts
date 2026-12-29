@@ -321,6 +321,8 @@ export function describeError(error: unknown): string {
       return "Enter a single host name.";
     case "sshMissing":
       return "The ssh program was not found on this computer.";
+    case "sshDirMissing":
+      return "The .ssh folder does not exist yet.";
     case "timedOut":
       return "ssh did not answer within 5 seconds.";
     case "io":
