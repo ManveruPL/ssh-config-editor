@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 (2026-12-29)
+
+- Repository cleanup and documentation: archived the initial plan to `docs/archive/PLAN.md`, added `docs/architecture.md`, `docs/development.md`, `AGENTS.md`, and `CLAUDE.md`, and updated `README.md`.
+
+The installers are still not signed, so Windows and macOS show a warning.
+
 ## 0.1.3 (2026-12-29)
 
 - Open the `.ssh` folder directly from the header to quickly access keys such as public keys.

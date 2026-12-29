@@ -1,5 +1,7 @@
 # SSH Config Editor: implementation plan
 
+> Archived implementation plan from initial development (M0–M6, v0.1.0). For current documentation, see [docs/architecture.md](../architecture.md), [docs/development.md](../development.md), and [docs/releasing.md](../releasing.md).
+
 Status: M0 to M6 done on 2026-12-28, except trying the Linux and macOS installers by hand and registering the Windows runner. Until then, GitHub's machines build all installers.
 
 ## 1. Goal
